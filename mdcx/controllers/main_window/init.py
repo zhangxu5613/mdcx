@@ -4,7 +4,18 @@ from typing import TYPE_CHECKING
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QIcon, QTextCursor, QTextOption
-from PyQt5.QtWidgets import QAction, QMenu, QPlainTextEdit, QSystemTrayIcon, QTreeWidgetItem
+from PyQt5.QtWidgets import (
+    QAction,
+    QComboBox,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPlainTextEdit,
+    QPushButton,
+    QSystemTrayIcon,
+    QTreeWidgetItem,
+    QWidget,
+)
 
 from mdcx.config.extend import get_movie_path_setting
 from mdcx.config.resources import resources
@@ -112,6 +123,50 @@ def Init_Ui(self: "MyMAinWindow"):
     self.Ui.textBrowser_log_main_3.hide()  # 失败列表隐藏
     self.Ui.pushButton_scraper_failed_list.hide()
     self.Ui.pushButton_save_failed_list.hide()
+    self.Ui.widget_log_index = QWidget(self.Ui.page_log)
+    self.Ui.widget_log_index.setGeometry(28, 0, 790, 34)
+    self.Ui.widget_log_index.setObjectName("widget_log_index")
+    self.Ui.widget_log_index.setStyleSheet(
+        """
+        QWidget#widget_log_index {
+            background-color: rgba(246, 246, 246, 0);
+            border-bottom: 1px solid rgba(190, 190, 190, 90);
+        }
+        QLabel {
+            color: #555555;
+        }
+        QComboBox, QLineEdit {
+            border: 1px solid rgba(180, 180, 180, 130);
+            border-radius: 5px;
+            padding: 3px 7px;
+            background-color: rgba(255, 255, 255, 230);
+        }
+        QPushButton {
+            border: 1px solid rgba(180, 180, 180, 130);
+            border-radius: 5px;
+            background-color: rgba(245, 245, 245, 230);
+        }
+        QPushButton:hover {
+            background-color: rgba(225, 242, 255, 240);
+        }
+        """
+    )
+    self.Ui.label_log_index = QLabel("视频索引", self.Ui.widget_log_index)
+    self.Ui.label_log_index.setGeometry(0, 5, 60, 24)
+    self.Ui.comboBox_log_index = QComboBox(self.Ui.widget_log_index)
+    self.Ui.comboBox_log_index.setGeometry(64, 4, 300, 26)
+    self.Ui.comboBox_log_index.addItem("暂无视频日志", "")
+    self.Ui.lineEdit_log_search = QLineEdit(self.Ui.widget_log_index)
+    self.Ui.lineEdit_log_search.setGeometry(376, 4, 315, 26)
+    self.Ui.lineEdit_log_search.setPlaceholderText("输入番号或文件名定位日志")
+    self.Ui.pushButton_log_find = QPushButton("定位", self.Ui.widget_log_index)
+    self.Ui.pushButton_log_find.setGeometry(704, 4, 70, 26)
+    self.Ui.comboBox_log_index.currentIndexChanged.connect(self.comboBox_log_index_changed)
+    self.Ui.lineEdit_log_search.returnPressed.connect(self.locate_log_search_text)
+    self.Ui.pushButton_log_find.clicked.connect(self.locate_log_search_text)
+    self.Ui.textBrowser_log_main.setGeometry(28, 36, 790, 385)
+    self.Ui.widget_log_index.raise_()
+    self.Ui.pushButton_show_hide_logs.raise_()
     hidden_sites = set(ManualConfig.DISABLED_WEBSITES)
 
     def sync_site_combo(combo):
@@ -126,6 +181,7 @@ def Init_Ui(self: "MyMAinWindow"):
 
     for combo in (self.Ui.comboBox_website_all, self.Ui.comboBox_custom_website):
         sync_site_combo(combo)
+
     # 强制 Cookie 输入框保持从左到右、左对齐显示，避免在部分环境出现“内容靠右/左侧空白”。
     def configure_cookie_input(text_edit: QPlainTextEdit):
         text_edit.setLayoutDirection(Qt.LeftToRight)
@@ -305,6 +361,7 @@ def Init_Singal(self: "MyMAinWindow"):
     self.req_logs_clear.connect(self.Ui.textBrowser_log_main_2.clear)
     self.main_req_logs_show.connect(self.Ui.textBrowser_log_main_2.append)
     self.net_logs_show.connect(self.Ui.textBrowser_net_main.append)
+
     def normalize_cookie_view(text_edit: QPlainTextEdit):
         text_option = text_edit.document().defaultTextOption()
         text_option.setTextDirection(Qt.LeftToRight)

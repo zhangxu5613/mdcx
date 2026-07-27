@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import HttpUrl, ValidationError
 from PyQt5.QtCore import QEvent, QPoint, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QCursor, QHoverEvent, QIcon, QKeySequence
+from PyQt5.QtGui import QCursor, QHoverEvent, QIcon, QKeySequence, QTextCursor
 from PyQt5.QtWidgets import (
     QAction,
     QApplication,
@@ -114,6 +114,9 @@ class MyMAinWindow(QMainWindow):
         self.m_DragPosition: QPoint  # 鼠标拖动位置
         self.logs_counts = 0  # 日志次数（每1w次清屏）
         self.req_logs_counts = 0  # 日志次数（每1w次清屏）
+        self.log_index_map: dict[str, dict[str, str]] = {}  # 日志页视频索引
+        self.log_index_order: list[str] = []
+        self.log_index_updating = False
         self.file_main_open_path = Path()  # 主界面打开的文件路径
         self.json_array: dict[str, ShowData] = {}  # 主界面右侧结果树状数据
         self.tree_item_map: dict[str, QTreeWidgetItem] = {}  # 主界面树节点缓存
@@ -1461,7 +1464,7 @@ class MyMAinWindow(QMainWindow):
         if show:
             self.Ui.pushButton_show_hide_logs.setIcon(QIcon(resources.hide_logs_icon))
             self.Ui.textBrowser_log_main_2.show()
-            self.Ui.textBrowser_log_main.resize(790, 418)
+            self.Ui.textBrowser_log_main.setGeometry(28, 36, 790, 382)
             self.Ui.textBrowser_log_main.verticalScrollBar().setValue(
                 self.Ui.textBrowser_log_main.verticalScrollBar().maximum()
             )
@@ -1474,10 +1477,91 @@ class MyMAinWindow(QMainWindow):
         else:
             self.Ui.pushButton_show_hide_logs.setIcon(QIcon(resources.show_logs_icon))
             self.Ui.textBrowser_log_main_2.hide()
-            self.Ui.textBrowser_log_main.resize(790, 689)
+            self.Ui.textBrowser_log_main.setGeometry(28, 36, 790, 653)
             self.Ui.textBrowser_log_main.verticalScrollBar().setValue(
                 self.Ui.textBrowser_log_main.verticalScrollBar().maximum()
             )
+
+    def _refresh_log_index_combo(self):
+        if not hasattr(self.Ui, "comboBox_log_index"):
+            return
+        current_file = self.Ui.comboBox_log_index.currentData()
+        self.log_index_updating = True
+        self.Ui.comboBox_log_index.clear()
+        if not self.log_index_order:
+            self.Ui.comboBox_log_index.addItem("暂无视频日志", "")
+        else:
+            for file_name in self.log_index_order[-300:]:
+                item = self.log_index_map[file_name]
+                status = item.get("status", "进行中")
+                number = item.get("number", "")
+                prefix = "✅" if status == "完成" else "🔴" if status == "失败" else "⏳"
+                label = f"{prefix} {file_name}"
+                if number and number != file_name:
+                    label = f"{label}  ({number})"
+                self.Ui.comboBox_log_index.addItem(label, file_name)
+        if current_file:
+            index = self.Ui.comboBox_log_index.findData(current_file)
+            if index >= 0:
+                self.Ui.comboBox_log_index.setCurrentIndex(index)
+        self.log_index_updating = False
+
+    def _update_log_index(self, text):
+        if not hasattr(self.Ui, "comboBox_log_index"):
+            return
+        changed = False
+        for line in text.splitlines():
+            start_match = re.search(
+                r"(?:^|\s)(\d+/\d+)(?:\s+\([^)]+\))?.*?\s+([^\s\\/]+?\.(?:mp4|mkv|avi|wmv|mov|ts|m2ts|flv|rmvb))\s+新的刮削线程",
+                line,
+                re.I,
+            )
+            if start_match:
+                file_name = start_match.group(2)
+                number = re.sub(r"-(?:UC|C)(?=\.)", "", file_name, flags=re.I).rsplit(".", 1)[0]
+                if file_name not in self.log_index_map:
+                    self.log_index_order.append(file_name)
+                self.log_index_map[file_name] = {"status": "进行中", "number": number}
+                changed = True
+                continue
+            done_match = re.search(
+                r"(\d+/\d+)\s+([^\s\\/]+?\.(?:mp4|mkv|avi|wmv|mov|ts|m2ts|flv|rmvb))\s+刮削(完成|失败)", line, re.I
+            )
+            if done_match:
+                file_name = done_match.group(2)
+                status = "完成" if done_match.group(3) == "完成" else "失败"
+                if file_name not in self.log_index_map:
+                    number = re.sub(r"-(?:UC|C)(?=\.)", "", file_name, flags=re.I).rsplit(".", 1)[0]
+                    self.log_index_order.append(file_name)
+                    self.log_index_map[file_name] = {"number": number}
+                self.log_index_map[file_name]["status"] = status
+                changed = True
+        if changed:
+            self._refresh_log_index_combo()
+
+    def _locate_log_text(self, keyword):
+        keyword = str(keyword or "").strip()
+        if not keyword:
+            return
+        browser = self.Ui.textBrowser_log_main
+        cursor = browser.textCursor()
+        cursor.movePosition(QTextCursor.Start)
+        browser.setTextCursor(cursor)
+        if not browser.find(keyword):
+            cursor.movePosition(QTextCursor.End)
+            browser.setTextCursor(cursor)
+
+    def comboBox_log_index_changed(self, index):
+        if self.log_index_updating or index < 0:
+            return
+        file_name = self.Ui.comboBox_log_index.itemData(index)
+        if file_name:
+            self._locate_log_text(file_name)
+
+    def locate_log_search_text(self):
+        text = self.Ui.lineEdit_log_search.text()
+        if text:
+            self._locate_log_text(text)
 
     # 日志页点展开折叠失败列表
     def pushButton_show_hide_failed_list_clicked(self):
@@ -1538,6 +1622,7 @@ class MyMAinWindow(QMainWindow):
         if not text:
             return
         text = str(text)
+        self._update_log_index(text)
         if manager.config.save_log:  # 保存日志
             try:
                 Flags.log_txt.write((text + "\n").encode("utf-8"))
@@ -2530,7 +2615,9 @@ class MyMAinWindow(QMainWindow):
                             results[name] = future.result()
                         except Exception as e:
                             results[name] = "测试连接时出现异常！信息:" + str(e)
-                            signal_qt.show_traceback_log("".join(traceback.format_exception(type(e), e, e.__traceback__)))
+                            signal_qt.show_traceback_log(
+                                "".join(traceback.format_exception(type(e), e, e.__traceback__))
+                            )
                         if completed == total_sites or completed % 6 == 0:
                             signal_qt.show_net_info(f"   ⏳ 检测进度: {completed}/{total_sites}")
 
