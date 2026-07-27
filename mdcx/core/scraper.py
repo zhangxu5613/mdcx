@@ -66,6 +66,27 @@ if TYPE_CHECKING:
 class StopScrape(Exception): ...
 
 
+def summarize_failed_reason(reason: str, max_len: int = 360) -> str:
+    lines = []
+    for raw_line in str(reason or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if (
+            line.startswith(("📌", "================================", "🌐 优先级设置", "Traceback", "File "))
+            or line.startswith("mdcx.")
+            or line in ("字段尝试明细：", "所有来源均无数据")
+            or "已失败, 跳过" in line
+        ):
+            continue
+        if line not in lines:
+            lines.append(line)
+    summary = "；".join(lines[:8])
+    if len(summary) > max_len:
+        summary = summary[: max_len - 1].rstrip() + "…"
+    return summary or "未知错误"
+
+
 class Scraper:
     def __init__(self, crawler_provider: "CrawlerProviderProtocol"):
         self.crawler_provider = crawler_provider
@@ -179,7 +200,7 @@ class Scraper:
             signal.show_log_text("    *** Failed results ****")
             for i in range(len(Flags.failed_list)):
                 fail_path, fail_reson = Flags.failed_list[i]
-                signal.show_log_text(f" 🔴 {i + 1} {fail_path}\n    {fail_reson}")
+                signal.show_log_text(f" 🔴 {i + 1} {fail_path}\n    {summarize_failed_reason(fail_reson)}")
                 signal.show_log_text("================================================================================")
         signal.show_log_text(
             " ⏰ Start time".ljust(15) + ": " + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(Flags.start_time))
@@ -362,7 +383,11 @@ class Scraper:
             used_time = get_used_time(start_time)
             scrape_info_begin = f"{count:d}/{count_all:d} ({progress_percentage}) round({Flags.count_claw}) {split_path(file_path)[1]}    新的刮削线程"
             scrape_info_begin = "\n\n\n" + "👇" * 50 + "\n" + scrape_info_begin
-            scrape_info_after = f"\n 🕷 {get_current_time()} {count}/{count_all} {split_path(file_path)[1]} 刮削完成！用时 {used_time} 秒！"
+            scrape_status = "刮削完成" if json_data and other else "刮削失败"
+            scrape_info_after = (
+                f"\n 🕷 {get_current_time()} {count}/{count_all} {split_path(file_path)[1]} "
+                f"{scrape_status}！用时 {used_time} 秒！"
+            )
             signal.show_log_text(scrape_info_begin + LogBuffer.log().get() + scrape_info_after)
             remain_count = Flags.scrape_started - count
             if Flags.scrape_started == count_all:

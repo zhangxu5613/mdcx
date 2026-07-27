@@ -219,6 +219,8 @@ class JavdbCrawler(BaseCrawler):
 
             if href and number_in_list:
                 info_list.append([href, number_in_list])
+        if info_list:
+            ctx.debug("搜索结果候选番号: " + ", ".join(number for _, number in info_list[:8]))
 
         # 精确匹配
         number = self._normalize_number(ctx.input.number).upper()
@@ -233,6 +235,7 @@ class JavdbCrawler(BaseCrawler):
             if clean_number == clean_number_in_list:
                 return [urljoin(self.base_url, href)]
 
+        ctx.debug(f"搜索结果未匹配目标番号: {number}")
         return None
 
     @override

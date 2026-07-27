@@ -43,14 +43,24 @@ class LegacyCrawler:
         start_time = time.time()
         ctx = Context(input=input)
         ctx.debug(f"{input=}")
+        info_start = len(LogBuffer.info().buffer)
+        error_start = len(LogBuffer.error().buffer)
 
         try:
             data = await self._run(ctx)
-            ctx.debug_info.execution_time = time.time() - start_time
             return CrawlerResponse(data=data, debug_info=ctx.debug_info)
-        except Exception:
+        except Exception as e:
             ctx.debug(traceback.format_exc())
+            ctx.debug_info.error = e
             return CrawlerResponse(debug_info=ctx.debug_info)
+        finally:
+            if info := LogBuffer.info().buffer[info_start:]:
+                ctx.debug("v1 crawler info log:")
+                ctx.debug_info.logs.extend(info)
+            if error := LogBuffer.error().buffer[error_start:]:
+                ctx.debug("v1 crawler error log:")
+                ctx.debug_info.logs.extend(error)
+            ctx.debug_info.execution_time = time.time() - start_time
 
     async def _run(self, ctx: Context) -> CrawlerResult:
         if ctx.input.language == Language.UNDEFINED:
@@ -74,13 +84,6 @@ class LegacyCrawler:
                 "org_language": org_language,
             }
         )
-
-        if info := LogBuffer.info().buffer:
-            ctx.debug("v1 crawler info log:")
-            ctx.debug_info.logs.extend(info)
-        if error := LogBuffer.error().buffer:
-            ctx.debug("v1 crawler error log:")
-            ctx.debug_info.logs.extend(error)
 
         res = list(r.values())[0]
         # 只有 iqqtv_new 和 javlibrary_new 会返回多种语言的数据, 其他所有来源只可能

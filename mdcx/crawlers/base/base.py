@@ -99,7 +99,10 @@ class GenericBaseCrawler[T: Context = Context](ABC):
 
             detail_urls = await self._search(ctx, search_urls)
             if not detail_urls:
-                raise CralwerException("搜索失败")
+                failure_logs = [
+                    log for log in ctx.debug_info.logs if "搜索页请求失败" in log or "搜索页无匹配结果" in log
+                ]
+                raise CralwerException("；".join(failure_logs[-3:]) or "搜索失败")
         else:
             detail_urls = [ctx.input.appoint_url]
             ctx.debug(f"使用指定详情页 URL: {ctx.input.appoint_url}")
@@ -124,6 +127,7 @@ class GenericBaseCrawler[T: Context = Context](ABC):
             if detail_urls:
                 ctx.debug(f"详情页 URL: {detail_urls}")
                 return detail_urls if isinstance(detail_urls, list) else [detail_urls]
+            ctx.debug(f"搜索页无匹配结果: {search_url=}")
 
     async def _detail(self, ctx: T, detail_urls: list[str]) -> CrawlerData | None:
         for detail_url in detail_urls:

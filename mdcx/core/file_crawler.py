@@ -110,6 +110,33 @@ class FileScraper:
     def _format_sites(self, sites) -> str:
         return " -> ".join(site.value for site in sites) if sites else "无"
 
+    def _format_crawler_failure(self, web_data: CrawlerResponse, site: Website) -> str:
+        messages = []
+        for log in web_data.debug_info.logs:
+            for line in str(log).splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                if (
+                    line.startswith(("CrawlerInput(", "CrawlTask(", "input=", "Traceback", "File ", "data =", "raise "))
+                    or line.startswith("mdcx.")
+                    or set(line) == {"^"}
+                    or line in ("v1 crawler info log:", "v1 crawler error log:")
+                ):
+                    continue
+                if line not in messages:
+                    messages.append(line)
+        if web_data.debug_info.error:
+            error = str(web_data.debug_info.error).strip()
+            if error and not error.startswith("v1 crawler failed") and error not in messages:
+                messages.append(error)
+        if not messages:
+            if web_data.debug_info.error:
+                messages.append(str(web_data.debug_info.error))
+            else:
+                messages.append(f"{site.value} 返回了空数据")
+        return "；".join(messages[:4])
+
     def _field_site_preview(self, type_sites) -> str:
         lines = []
         for field in ManualConfig.REDUCED_FIELDS:
@@ -160,7 +187,11 @@ class FileScraper:
             file_marks.append(task_input.mosaic)
         if task_input.has_sub:
             file_marks.append("中文字幕")
-        if task_input.destroyed and task_input.destroyed not in file_marks:
+        if (
+            task_input.destroyed
+            and task_input.destroyed not in file_marks
+            and not ("破解" in task_input.destroyed and task_input.mosaic in ("无码破解", "無碼破解"))
+        ):
             file_marks.append(task_input.destroyed)
         if task_input.leak and task_input.leak not in file_marks:
             file_marks.append(task_input.leak)
@@ -175,7 +206,7 @@ class FileScraper:
             "\n 🧭 [scrape type]"
             f" 文件标记: {', '.join(file_marks) if file_marks else '未识别'}"
             f" | 刮削分组: {group_name}"
-            f" | 候选站点: {self._format_sites(sites)}"
+            f" | 启用站点组: {self._format_sites(sites)}"
         )
         if sites:
             LogBuffer.log().write("\n 🧭 [field sites]\n" + self._field_site_preview(set(sites)))
@@ -263,11 +294,7 @@ class FileScraper:
                         web_data = await self._call_crawler(task_input, site)
                         req_info.append(f"{sprint_source(*key)} ({web_data.debug_info.execution_time:.2f}s)")
                         if web_data.data is None:
-                            if e := web_data.debug_info.error:
-                                raise e
-                            if web_data.debug_info.logs:
-                                raise ValueError("；".join(str(log).strip() for log in web_data.debug_info.logs[-3:]))
-                            raise ValueError(f"{site} 返回了空数据")
+                            raise ValueError(self._format_crawler_failure(web_data, site))
                         site_data = web_data.data
                         # 处理并保存结果
                         all_res[key] = web_data.data
@@ -321,7 +348,7 @@ class FileScraper:
         if len(all_res) == 0:
             if failed_reasons:
                 reason = "\n".join(f"    🔴 {site.value}: {msg}" for site, msg in failed_reasons.items())
-                LogBuffer.error().write("\n所有候选站点均未获取到有效数据：\n" + reason)
+                LogBuffer.error().write("\n所有已尝试站点均未获取到有效数据：\n" + reason)
             if reduced.field_log:
                 LogBuffer.error().write("\n字段尝试明细：\n" + reduced.field_log.strip())
             return None
