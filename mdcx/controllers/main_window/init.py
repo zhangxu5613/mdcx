@@ -123,8 +123,10 @@ def Init_Ui(self: "MyMAinWindow"):
     self.Ui.textBrowser_log_main_3.hide()  # 失败列表隐藏
     self.Ui.pushButton_scraper_failed_list.hide()
     self.Ui.pushButton_save_failed_list.hide()
+    log_index_x = 28
+    log_index_width = max(500, self.Ui.pushButton_view_failed_list.x() - log_index_x - 10)
     self.Ui.widget_log_index = QWidget(self.Ui.page_log)
-    self.Ui.widget_log_index.setGeometry(28, 0, 790, 34)
+    self.Ui.widget_log_index.setGeometry(log_index_x, 0, log_index_width, 34)
     self.Ui.widget_log_index.setObjectName("widget_log_index")
     self.Ui.widget_log_index.setStyleSheet(
         """
@@ -154,13 +156,13 @@ def Init_Ui(self: "MyMAinWindow"):
     self.Ui.label_log_index = QLabel("视频索引", self.Ui.widget_log_index)
     self.Ui.label_log_index.setGeometry(0, 5, 60, 24)
     self.Ui.comboBox_log_index = QComboBox(self.Ui.widget_log_index)
-    self.Ui.comboBox_log_index.setGeometry(64, 4, 300, 26)
+    self.Ui.comboBox_log_index.setGeometry(64, 4, 230, 26)
     self.Ui.comboBox_log_index.addItem("暂无视频日志", "")
     self.Ui.lineEdit_log_search = QLineEdit(self.Ui.widget_log_index)
-    self.Ui.lineEdit_log_search.setGeometry(376, 4, 315, 26)
+    self.Ui.lineEdit_log_search.setGeometry(306, 4, 150, 26)
     self.Ui.lineEdit_log_search.setPlaceholderText("输入番号或文件名定位日志")
     self.Ui.pushButton_log_find = QPushButton("定位", self.Ui.widget_log_index)
-    self.Ui.pushButton_log_find.setGeometry(704, 4, 70, 26)
+    self.Ui.pushButton_log_find.setGeometry(468, 4, 52, 26)
     self.Ui.comboBox_log_index.currentIndexChanged.connect(self.comboBox_log_index_changed)
     self.Ui.lineEdit_log_search.returnPressed.connect(self.locate_log_search_text)
     self.Ui.pushButton_log_find.clicked.connect(self.locate_log_search_text)

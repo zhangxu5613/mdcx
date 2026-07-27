@@ -11,6 +11,7 @@ from ..gen.field_enums import CrawlerResultFields
 from ..manual import ManualConfig
 from ..models.enums import FileMode
 from ..models.flags import Flags
+from ..models.log_buffer import LogBuffer
 from ..models.types import CrawlerInput, CrawlerResponse, CrawlerResult, CrawlersResult, CrawlTask
 from ..number import is_uncensored
 from ..utils.dataclass import update
@@ -106,6 +107,79 @@ class FileScraper:
         self.config = config
         self.crawler_provider = crawler_provider
 
+    def _format_sites(self, sites) -> str:
+        return " -> ".join(site.value for site in sites) if sites else "无"
+
+    def _field_site_preview(self, type_sites) -> str:
+        lines = []
+        for field in ManualConfig.REDUCED_FIELDS:
+            f_config = self.config.get_field_config(field)
+            f_sites = [site for site in f_config.site_prority if site in type_sites]
+            if not f_sites and len(type_sites) == 1:
+                f_sites = list(type_sites)
+            lines.append(f"    📌 {field.value}: {self._format_sites(f_sites)}")
+        return "\n".join(lines)
+
+    def _get_crawl_group(self, task_input: CrawlTask) -> tuple[str, list[Website]]:
+        file_number = task_input.number
+        file_path_str = str(task_input.file_path).lower() if task_input.file_path else ""
+        mosaic = task_input.mosaic
+        short_number = task_input.short_number
+
+        if (
+            mosaic in ("国产", "國產")
+            or (re.search(r"([^A-Z]|^)MD[A-Z-]*\d{4,}", file_number) and "MDVR" not in file_number)
+            or re.search(r"MKY-[A-Z]+-\d{3,}", file_number)
+        ):
+            return "国产", list(self.config.website_guochan)
+        if file_number.startswith("KIN8"):
+            return "特殊番号 KIN8", [Website.KIN8]
+        if file_number.startswith("DLID"):
+            return "同人", [Website.GETCHU]
+        if "getchu" in file_path_str or "里番" in file_path_str or "裏番" in file_path_str:
+            return "里番", [Website.GETCHU_DMM]
+        if "mywife" in file_path_str:
+            return "Mywife", [Website.MYWIFE]
+        if "FC2" in file_number.upper():
+            return "FC2", list(self.config.website_fc2)
+        if re.search(r"[^.]+\.\d{2}\.\d{2}\.\d{2}", file_number) or (
+            "欧美" in file_path_str and "东欧美" not in file_path_str
+        ):
+            return "欧美", list(self.config.website_oumei)
+        if mosaic in ("无码", "無碼"):
+            return "无码", list(self.config.website_wuma)
+        if short_number or "SIRO" in file_number.upper():
+            return "素人", list(self.config.website_suren)
+        if re.match(r"\D{2,}00\d{3,}", file_number) and "-" not in file_number and "_" not in file_number:
+            return "DMM 补零番号", [Website.DMM]
+        return "有码", list(self.config.website_youma)
+
+    def _write_crawl_plan_log(self, task_input: CrawlTask, site: Website | None):
+        file_marks = []
+        if task_input.mosaic:
+            file_marks.append(task_input.mosaic)
+        if task_input.has_sub:
+            file_marks.append("中文字幕")
+        if task_input.destroyed and task_input.destroyed not in file_marks:
+            file_marks.append(task_input.destroyed)
+        if task_input.leak and task_input.leak not in file_marks:
+            file_marks.append(task_input.leak)
+
+        if site is not None:
+            group_name = "指定网站"
+            sites = [site]
+        else:
+            group_name, sites = self._get_crawl_group(task_input)
+
+        LogBuffer.log().write(
+            "\n 🧭 [scrape type]"
+            f" 文件标记: {', '.join(file_marks) if file_marks else '未识别'}"
+            f" | 刮削分组: {group_name}"
+            f" | 候选站点: {self._format_sites(sites)}"
+        )
+        if sites:
+            LogBuffer.log().write("\n 🧭 [field sites]\n" + self._field_site_preview(set(sites)))
+
     async def _call_crawler(
         self, task_input: CrawlerInput, website: Website, timeout: float | None = 30
     ) -> CrawlerResponse:
@@ -142,6 +216,7 @@ class FileScraper:
         """
         all_res: dict[tuple[Website, Language], CrawlerResult] = {}
         failed: set[tuple[Website, Language]] = set()  # 记录失败的网站
+        failed_reasons: dict[Website, str] = {}
         reduced = CrawlersResult.empty()
         req_info: list[str] = []  # 请求信息列表
 
@@ -190,6 +265,8 @@ class FileScraper:
                         if web_data.data is None:
                             if e := web_data.debug_info.error:
                                 raise e
+                            if web_data.debug_info.logs:
+                                raise ValueError("；".join(str(log).strip() for log in web_data.debug_info.logs[-3:]))
                             raise ValueError(f"{site} 返回了空数据")
                         site_data = web_data.data
                         # 处理并保存结果
@@ -200,20 +277,24 @@ class FileScraper:
                     except PatchrightError as e:
                         if "BrowserType.launch: Executable doesn't exist" in e.message:
                             e = "找不到 Chrome 浏览器, 请安装或关闭对应网站的 use_browser 选项"
+                        failed_reasons[site] = str(e)
                         reduced.field_log += f"\n    🔴 {site:<15} (失败: {str(e)})"
                         failed.add(key)
                         continue
                     except TimeoutError:
+                        failed_reasons[site] = "请求超时"
                         reduced.field_log += f"\n    🔴 {site:<15} (请求超时)"
                         failed.add(key)
                         continue
                     except Exception as e:
+                        failed_reasons[site] = str(e)
                         reduced.field_log += f"\n    🔴 {site:<15} (失败: {str(e)})"
                         failed.add(key)
                         continue
 
                 # 检查字段数据
                 if not getattr(site_data, field.value, None):
+                    failed_reasons.setdefault(site, f"{field.value} 未找到")
                     reduced.field_log += f"\n    🔴 {site:<15} (未找到)"
                     continue
 
@@ -238,6 +319,11 @@ class FileScraper:
 
         # 所有来源均失败
         if len(all_res) == 0:
+            if failed_reasons:
+                reason = "\n".join(f"    🔴 {site.value}: {msg}" for site, msg in failed_reasons.items())
+                LogBuffer.error().write("\n所有候选站点均未获取到有效数据：\n" + reason)
+            if reduced.field_log:
+                LogBuffer.error().write("\n字段尝试明细：\n" + reduced.field_log.strip())
             return None
 
         # 需尽力收集的字段
@@ -271,7 +357,14 @@ class FileScraper:
         title_language = self.config.get_field_config(CrawlerResultFields.TITLE).language
         org_language = title_language
 
-        if website not in [Website.IQQTV, Website.JAVLIBRARY, Website.MADOU, Website.MDTV, Website.MADOUQU, Website.LULUBAR]:
+        if website not in [
+            Website.IQQTV,
+            Website.JAVLIBRARY,
+            Website.MADOU,
+            Website.MDTV,
+            Website.MADOUQU,
+            Website.LULUBAR,
+        ]:
             title_language = Language.JP
 
         elif website == Website.MDTV:
@@ -448,6 +541,7 @@ class FileScraper:
         site = self._get_site(task_input, file_mode)
         if site is not None:
             site = Website(site)
+        self._write_crawl_plan_log(task_input, site)
         res = await self._crawl(task_input, site)
         if res is None:
             return None
