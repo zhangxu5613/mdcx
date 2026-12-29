@@ -377,12 +377,18 @@
         padding: 12px;
         border-bottom: 1px solid var(--line);
       }
-      #picker,
-      #detail {
+      #picker {
         width: min(760px, 95vw);
       }
-      #picker .path,
-      #detail .meta {
+      #detail {
+        width: min(1020px, 96vw);
+        padding: 0;
+        background: #09090b;
+        color: #e4e4e7;
+        border: 1px solid #27272a;
+        font-size: 13px;
+      }
+      #picker .path {
         color: var(--sub);
         font-size: 12px;
         overflow-wrap: anywhere;
@@ -413,27 +419,197 @@
       #pickerList .entry button.on {
         background: var(--shade);
       }
-      #detail .trace {
-        max-height: 55vh;
+      #detail .mdc {
+        padding: 18px 22px 22px;
+        max-height: 86vh;
         overflow: auto;
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 10px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 12px;
+      }
+      #detail .mdc-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      #detail .mdc-badges {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      #detail .mdc-badge {
+        padding: 2px 9px;
+        border-radius: 999px;
+        font-size: 11px;
         line-height: 1.6;
-        white-space: pre-wrap;
+        background: #27272a;
+        color: #a1a1aa;
+      }
+      #detail .mdc-badge.ok {
+        background: #14532d;
+        color: #4ade80;
+      }
+      #detail .mdc-badge.bad {
+        background: #450a0a;
+        color: #f87171;
+      }
+      #detail .mdc-badge.run {
+        background: #1e3a8a;
+        color: #93c5fd;
+      }
+      #detail .mdc-close {
+        border: 1px solid #27272a;
+        background: #18181b;
+        color: #a1a1aa;
+        border-radius: 6px;
+        padding: 4px 10px;
+        font-size: 12px;
+      }
+      #detail .mdc-close:hover {
+        background: #27272a;
+      }
+      #detail .mdc-hero {
+        display: flex;
+        gap: 16px;
+        align-items: flex-start;
+        margin-bottom: 16px;
+      }
+      #detail .mdc-cover {
+        width: 108px;
+        min-height: 142px;
+        flex: none;
+        border-radius: 8px;
+        border: 1px solid #27272a;
+        background: #18181b;
+        display: grid;
+        place-items: center;
+        color: #52525b;
+        font-size: 30px;
+      }
+      #detail .mdc-title {
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 1.4;
+        margin: 0 0 6px;
         overflow-wrap: anywhere;
       }
-      #detail .trace > div {
+      #detail .mdc-sub {
+        color: #a1a1aa;
+        font-size: 12px;
+        margin-bottom: 8px;
+      }
+      #detail .mdc-file {
+        background: #18181b;
+        border: 1px solid #27272a;
+        border-radius: 6px;
+        padding: 7px 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: #d4d4d8;
+        word-break: break-all;
+      }
+      #detail .mdc-grid {
+        display: grid;
+        grid-template-columns: 38% 1fr;
+        gap: 22px;
+        border-top: 1px solid #27272a;
+        padding-top: 16px;
+      }
+      #detail .mdc-col h3 {
+        font-size: 13px;
+        font-weight: 600;
+        margin: 0 0 12px;
+        color: #e4e4e7;
+      }
+      #detail .mdc-kv {
+        border-top: 1px solid #27272a;
+      }
+      #detail .mdc-kv > div {
         display: flex;
         gap: 10px;
-        padding: 2px 0;
-        border-bottom: 1px solid var(--line);
+        padding: 8px 0;
+        border-bottom: 1px solid #27272a;
+        font-size: 12px;
       }
-      #detail .trace time {
-        color: var(--sub);
+      #detail .mdc-kv .k {
+        color: #a1a1aa;
+        width: 70px;
         flex: none;
+      }
+      #detail .mdc-kv .v {
+        flex: 1;
+        word-break: break-all;
+      }
+      #detail .mdc-stage {
+        margin-bottom: 14px;
+      }
+      #detail .mdc-stage > .mdc-stage-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: #e4e4e7;
+        margin-bottom: 6px;
+      }
+      #detail .mdc-check {
+        width: 16px;
+        height: 16px;
+        border-radius: 999px;
+        background: #14532d;
+        color: #4ade80;
+        display: inline-grid;
+        place-items: center;
+        font-size: 10px;
+        flex: none;
+      }
+      #detail .mdc-check.bad {
+        background: #450a0a;
+        color: #f87171;
+      }
+      #detail .mdc-card {
+        background: #18181b;
+        border: 1px solid #27272a;
+        border-radius: 8px;
+        padding: 9px 12px;
+      }
+      #detail .mdc-line {
+        display: flex;
+        gap: 8px;
+        padding: 3px 0;
+        font-size: 12px;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+      }
+      #detail .mdc-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        margin-top: 6px;
+        flex: none;
+        background: #4ade80;
+      }
+      #detail .mdc-dot.warn {
+        background: #fbbf24;
+      }
+      #detail .mdc-dot.err {
+        background: #f87171;
+      }
+      #detail .mdc-line time {
+        color: #71717a;
+        flex: none;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+      }
+      @media (max-width: 760px) {
+        #detail .mdc-grid {
+          grid-template-columns: 1fr;
+        }
+        #detail .mdc-hero {
+          display: block;
+        }
+        #detail .mdc-cover {
+          display: none;
+        }
       }
       .item input.pick {
         width: 16px;
@@ -1064,8 +1240,7 @@
       <div id="pickerList"></div>
     </dialog>
     <dialog id="detail">
-      <div class="row"><h2>记录详情</h2><button type="button" data-act="detailClose">关闭</button></div>
-      <div id="detailBody"></div>
+      <div class="mdc" id="detailBody"></div>
     </dialog>
     <div id="toast" hidden role="status"></div>
     <script>
@@ -2579,29 +2754,110 @@
           toast(e.message);
         }
       }
+      function logLevel(msg) {
+        if (/Traceback|异常|失败|错误|Error|超时/.test(msg)) return "err";
+        if (/未命中|未抓取|Warn|警告|403|跳过/.test(msg)) return "warn";
+        return "";
+      }
+      function logStage(msg) {
+        if (/手动任务|安排重试|单独刮削|任务开始|入队/.test(msg)) return "任务入队";
+        if (/去重命中|临时硬链接/.test(msg)) return "准备与去重";
+        if (/刮削结束|输出 |发布|失败链接|已解决/.test(msg)) return "结果归档";
+        return "刮削数据";
+      }
       async function showDetail(id) {
         try {
           const d = await request("detail?id=" + id);
           const j = d.job;
+          const badge =
+            j.status === "success" || j.status === "resolved"
+              ? "ok"
+              : ["failed", "error"].includes(j.status)
+                ? "bad"
+                : "run";
+          const name = String(j.source || "")
+            .split(/[\\/]/)
+            .pop();
+          const clock = (t) =>
+            t ? new Date(t * 1000).toLocaleTimeString("zh-CN", { hour12: false }) : "";
+          const kv = [
+            ["状态", labels[j.status] || j.status],
+            ["任务 ID", j.task ? "#" + j.task : "自动扫描"],
+            ["记录 ID", "#" + j.id],
+            ["源文件", esc(j.source)],
+            ["输出路径", esc(j.result || "—")],
+            ["结果说明", esc(j.note || "—")],
+            ["字幕", j.subtitle ? esc(j.subtitle.note) : "—"],
+            ["去重", j.match ? esc(j.match.method + " · #" + j.match.original) : "—"],
+            ["更新时间", dt(j.changed)],
+          ];
+          const groups = [];
+          for (const l of d.logs) {
+            const stage = logStage(l.message);
+            if (!groups.length || groups[groups.length - 1].stage !== stage)
+              groups.push({ stage, lines: [] });
+            groups[groups.length - 1].lines.push(l);
+          }
+          const logsHtml = groups.length
+            ? groups
+                .map((g, i) => {
+                  const bad = g.lines.some((l) => logLevel(l.message) === "err");
+                  return (
+                    '<div class="mdc-stage"><div class="mdc-stage-head"><span class="mdc-check' +
+                    (bad ? " bad" : "") +
+                    '">' +
+                    (bad ? "!" : "✓") +
+                    "</span><span>" +
+                    String(i + 1).padStart(2, "0") +
+                    " " +
+                    esc(g.stage) +
+                    '</span></div><div class="mdc-card">' +
+                    g.lines
+                      .map(
+                        (l) =>
+                          '<div class="mdc-line"><span class="mdc-dot ' +
+                          logLevel(l.message) +
+                          '"></span><time>' +
+                          clock(l.at) +
+                          "</time><span>" +
+                          esc(l.message) +
+                          "</span></div>",
+                      )
+                      .join("") +
+                    "</div></div>"
+                  );
+                })
+                .join("")
+            : '<div class="mdc-card"><div class="mdc-line"><span class="mdc-dot warn"></span><span>暂无详细过程日志</span></div></div>';
           $("detailBody").innerHTML =
-            '<div class="meta">#' +
+            '<div class="mdc-head"><div class="mdc-badges">' +
+            '<span class="mdc-badge">#' +
             j.id +
-            " · " +
-            labels[j.status] +
-            (j.task ? " · 任务 #" + j.task : " · 自动扫描") +
-            "<br>" +
-            esc(j.source) +
-            (j.result ? "<br>输出：" + esc(j.result) : "") +
-            (j.note ? "<br>说明：" + esc(j.note) : "") +
-            "<br>时间：" +
+            "</span>" +
+            '<span class="mdc-badge">' +
+            (j.task ? "任务 #" + j.task : "自动扫描") +
+            "</span>" +
+            '<span class="mdc-badge ' +
+            badge +
+            '">' +
+            (labels[j.status] || j.status) +
+            '</span><span class="mdc-badge">刮削记录</span></div>' +
+            '<button type="button" class="mdc-close" data-act="detailClose">关闭</button></div>' +
+            '<div class="mdc-hero"><div class="mdc-cover">🎬</div><div style="min-width:0">' +
+            '<h2 class="mdc-title">' +
+            esc(name) +
+            '</h2><div class="mdc-sub">' +
             dt(j.changed) +
-            "</div><h3>刮削过程</h3><div class=\"trace\">" +
-            (d.logs.length
-              ? d.logs
-                  .map((l) => "<div><time>" + dt(l.at) + "</time><span>" + esc(l.message) + "</span></div>")
-                  .join("")
-              : '<div class="hint">暂无详细过程日志</div>') +
-            "</div>";
+            (j.task ? " · 任务 #" + j.task : " · 自动扫描") +
+            '</div><div class="mdc-file">' +
+            esc(j.source) +
+            '</div></div></div><div class="mdc-grid"><div class="mdc-col"><h3>详细数据</h3><div class="mdc-kv">' +
+            kv
+              .map(([k, v]) => '<div><span class="k">' + k + '</span><span class="v">' + v + "</span></div>")
+              .join("") +
+            '</div></div><div class="mdc-col"><h3>刮削日志</h3>' +
+            logsHtml +
+            "</div></div>";
           $("detail").showModal();
         } catch (e) {
           toast(e.message);
