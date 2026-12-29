@@ -2604,7 +2604,7 @@
                       '<div class="item"><span class="tag task">#' +
                       t.id +
                       "</span><div>" +
-                      (t.kind === "file" ? "单文件" : "文件夹") +
+                      (t.kind === "file" ? "单文件" : t.kind === "auto" ? "自动监控" : "文件夹") +
                       " · " +
                       esc(t.path) +
                       "<small>共 " +

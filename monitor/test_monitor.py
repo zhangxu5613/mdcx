@@ -559,6 +559,41 @@ class TestRouting(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.image("../../etc/passwd")
 
+    def test_scan_creates_auto_task(self):
+        self.ready()
+        with s.database() as db:
+            tasks = [dict(r) for r in db.execute("SELECT * FROM tasks")]
+            self.assertEqual(len(tasks), 1)
+            self.assertEqual(tasks[0]["kind"], "auto")
+            self.assertEqual(tuple(db.execute("SELECT task,status FROM jobs").fetchone()), (tasks[0]["id"], "queued"))
+        self.ready()
+        with s.database() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks").fetchone()[0], 1)
+
+    def test_manual_task_runs_when_monitor_disabled(self):
+        import json
+
+        with s.database() as db:
+            saved = json.loads(db.execute("SELECT value FROM settings").fetchone()[0])
+            db.execute("UPDATE settings SET value=?", (json.dumps({**saved, "enabled": False}),))
+        tid = s.create_task({"path": str(self.src.parent)})
+        self.assertEqual(s.state()["jobs"][0]["status"], "queued")
+        self.assertEqual(s.state()["jobs"][0]["task"], tid)
+        with patch.object(s, "place", return_value=("success", "", "ok")), patch.object(s.cleanup, "resolve"):
+            self.assertTrue(s.process_one())
+        self.assertEqual(s.state()["jobs"][0]["status"], "success")
+
+    def test_restart_preserves_manual_task(self):
+        import json
+
+        with s.database() as db:
+            saved = json.loads(db.execute("SELECT value FROM settings").fetchone()[0])
+            db.execute("UPDATE settings SET value=?", (json.dumps({**saved, "enabled": False}),))
+        tid = s.create_task({"path": str(self.src)})
+        s.initialize()
+        self.assertEqual(s.state()["jobs"][0]["status"], "queued")
+        self.assertEqual(s.state()["jobs"][0]["task"], tid)
+
 
 if __name__ == "__main__":
     unittest.main()

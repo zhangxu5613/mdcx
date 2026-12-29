@@ -51,6 +51,7 @@ wake = threading.Event()
 last_scan = 0
 warning = ""
 scanning = False
+manual_burst = 0
 
 
 @contextlib.contextmanager
@@ -109,7 +110,13 @@ def initialize():
             db.execute("INSERT OR REPLACE INTO overrides VALUES(1,?)", (json.dumps(old),))
             db.execute("INSERT INTO migrations VALUES('catalog42')")
         db.execute(
-            "UPDATE jobs SET status='waiting',changed=? WHERE status IN ('running','queued')",
+            "UPDATE jobs SET status='waiting',changed=? WHERE status IN ('running','queued') "
+            "AND (task IS NULL OR task IN (SELECT id FROM tasks WHERE kind='auto'))",
+            (time.time(),),
+        )
+        db.execute(
+            "UPDATE jobs SET status='queued',changed=? WHERE status='running' "
+            "AND task IN (SELECT id FROM tasks WHERE kind IN ('folder','file'))",
             (time.time(),),
         )
 
@@ -247,7 +254,7 @@ def directories(cfg, options):
 
 
 def scan(manual=False):
-    global last_scan, warning, scanning
+    global last_scan, warning, scanning, manual_burst
     with lock, database() as db:
         cfg = config(db)
         warning = ""
@@ -300,10 +307,22 @@ def scan(manual=False):
                 except FileNotFoundError:
                     continue
                 found.add((str(p), sig))
+        known = {
+            (r["source"], r["signature"])
+            for r in db.execute("SELECT source,signature FROM jobs WHERE config=?", (k,))
+        }
+        new_items = sorted(item for item in found if item not in known)
+        if new_items:
+            task_id = db.execute(
+                "INSERT INTO tasks(path,kind,created,changed) VALUES(?,?,?,?)",
+                (cfg["source"], "auto", now, now),
+            ).lastrowid
+            for src, sig in new_items:
                 db.execute(
-                    "INSERT OR IGNORE INTO jobs(source,signature,config,status,changed) VALUES(?,?,?,'waiting',?)",
-                    (str(p), sig, k, now),
+                    "INSERT OR IGNORE INTO jobs(source,signature,config,status,changed,task) VALUES(?,?,?,'waiting',?,?)",
+                    (src, sig, k, now, task_id),
                 )
+            log(db, f"自动任务 #{task_id} · 发现 {len(new_items)} 个新增文件")
         for r in db.execute("SELECT * FROM jobs WHERE status IN ('waiting','queued')").fetchall():
             if k != r["config"] or (r["source"], r["signature"]) not in found:
                 if db.execute("SELECT 1 FROM retries WHERE job=? AND at IS NULL", (r["id"],)).fetchone():
@@ -315,8 +334,11 @@ def scan(manual=False):
                     "UPDATE jobs SET status='queued',changed=? WHERE id=?",
                     (now, r["id"]),
                 )
-        if not db.execute("SELECT 1 FROM jobs WHERE status IN ('waiting','queued','running')").fetchone():
+        if manual:
             scanning = False
+            manual_burst = db.execute(
+                "SELECT count(*) FROM jobs WHERE status IN ('waiting','queued') AND config=?", (k,)
+            ).fetchone()[0]
         last_scan = now
         warning = ""
 
@@ -504,6 +526,7 @@ def place(row, cfg, runner=scrape):
 
 
 def process_one(runner=scrape):
+    global manual_burst
     with lock, database() as db:
         cfg = config(db)
         cfg["options"] = overrides(db)
@@ -513,11 +536,28 @@ def process_one(runner=scrape):
             if field in raw:
                 cfg["options"].setdefault(field, raw[field])
         if not cfg["enabled"] and not scanning:
-            return False
-        row = db.execute(
-            "SELECT * FROM jobs WHERE status='queued' AND config=? ORDER BY id LIMIT 1",
-            (key(cfg),),
-        ).fetchone()
+            # 目录监控关闭时仍处理手动任务；手动扫描触发的当前队列只处理一次
+            row = db.execute(
+                "SELECT * FROM jobs WHERE status='queued' AND config=? "
+                "AND task IN (SELECT id FROM tasks WHERE kind IN ('folder','file')) ORDER BY id LIMIT 1",
+                (key(cfg),),
+            ).fetchone()
+            if not row and manual_burst > 0:
+                row = db.execute(
+                    "SELECT * FROM jobs WHERE status IN ('waiting','queued') AND config=? ORDER BY id LIMIT 1",
+                    (key(cfg),),
+                ).fetchone()
+                if row:
+                    manual_burst -= 1
+                    if row["status"] == "waiting":
+                        db.execute(
+                            "UPDATE jobs SET status='queued',changed=? WHERE id=?", (time.time(), row["id"])
+                        )
+        else:
+            row = db.execute(
+                "SELECT * FROM jobs WHERE status='queued' AND config=? ORDER BY id LIMIT 1",
+                (key(cfg),),
+            ).fetchone()
         if not row:
             return False
         db.execute(
@@ -621,7 +661,7 @@ def loop(work):
 
 
 def change(data):
-    global scanning
+    global scanning, manual_burst
     action = data["action"]
     if action == "scan":
         scan(True)
@@ -669,6 +709,7 @@ def change(data):
                               AND id IN (SELECT job FROM retries WHERE at IS NULL)""")
                 db.execute("DELETE FROM jobs WHERE status IN ('waiting','queued')")
             scanning = False
+            manual_burst = 0
             log(db, "保存设置 · " + ("监控已启用" if new["enabled"] else "监控已暂停"))
         elif action == "rescrape":
             job = db.execute(
@@ -678,9 +719,8 @@ def change(data):
                 raise ValueError("源文件或配置已变化，请重新扫描")
             db.execute("UPDATE matches SET bypass=1 WHERE job=?", (job["id"],))
             db.execute(
-                "UPDATE jobs SET status='waiting',changed=?,result='',note='' WHERE id=?", (time.time(), job["id"])
+                "UPDATE jobs SET status='queued',changed=?,result='',note='' WHERE id=?", (time.time(), job["id"])
             )
-            scanning = True
             log(db, "单独刮削 #" + str(job["id"]))
             log_job(db, job["id"], "手动安排单独刮削")
         elif action == "subtitle":
@@ -836,7 +876,6 @@ def create_task(data):
                 ).lastrowid
             log_job(db, job_id, f"手动任务 #{task_id} · {'重新入队' if old else '已入队'}")
         log(db, f"创建任务 #{task_id} · {'文件夹' if kind == 'folder' else '单文件'} · {target} · {len(candidates)} 个文件")
-        scanning = True
     wake.set()
     return task_id
 
