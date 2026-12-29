@@ -540,6 +540,56 @@
         flex: 1;
         word-break: break-all;
       }
+      #detail .mdc-cover img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: 7px;
+      }
+      #detail .mdc-col > h3 + h3,
+      #detail .mdc-block {
+        margin-top: 18px;
+      }
+      #detail .mdc-plot {
+        font-size: 12px;
+        line-height: 1.65;
+        color: #d4d4d8;
+        margin: 12px 0;
+        white-space: pre-wrap;
+      }
+      #detail .mdc-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 10px 0;
+      }
+      #detail .mdc-tags span {
+        font-size: 11px;
+        color: #a1a1aa;
+        border: 1px solid #27272a;
+        border-radius: 999px;
+        padding: 2px 9px;
+      }
+      #detail .mdc-gallery {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      #detail .mdc-gallery a {
+        display: block;
+        border: 1px solid #27272a;
+        border-radius: 6px;
+        overflow: hidden;
+        width: 72px;
+        height: 96px;
+        background: #18181b;
+      }
+      #detail .mdc-gallery img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
       #detail .mdc-stage {
         margin-bottom: 14px;
       }
@@ -2546,11 +2596,6 @@
             " 秒后开始刮削。手动选择文件夹或单个文件可直接创建任务并分配任务 ID，无需等待稳定时间。</p><small>上次检查　" +
             dt(data.last) +
             "</small>" +
-            section("当前队列") +
-            rows(data.active).replace(
-              /<div class="empty">.*/,
-              '<div class="empty">暂无等待中的任务</div>',
-            ) +
             section("任务列表", "<small>按任务 ID 展示</small>") +
             ((data.tasks || []).length
               ? (data.tasks || [])
@@ -3653,6 +3698,12 @@
         try {
           const d = await request("detail?id=" + id);
           const j = d.job;
+          const meta = j.meta || {};
+          const images = j.images || [];
+          const poster = images.find((p) => /poster/i.test(p)) || images[0];
+          const coverHtml = poster
+            ? '<img src="image?path=' + encodeURIComponent(poster) + '" alt="封面">'
+            : "🎬";
           const badge =
             j.status === "success" || j.status === "resolved"
               ? "ok"
@@ -3675,6 +3726,51 @@
             ["去重", j.match ? esc(j.match.method + " · #" + j.match.original) : "—"],
             ["更新时间", dt(j.changed)],
           ];
+          const metaPairs = [
+            ["番号", meta.num],
+            ["发行日期", meta.premiered || meta.releasedate],
+            ["年份", meta.year],
+            ["时长", meta.runtime ? meta.runtime + " 分钟" : ""],
+            ["分级", meta.mpaa],
+            ["导演", meta.director],
+            ["片商", meta.studio || meta.maker],
+            ["发行", meta.publisher || meta.label],
+            ["系列", meta.set],
+            ["评分", meta.rating],
+            ["演员", meta.actors?.join("、")],
+          ].filter(([, v]) => v);
+          const metaHtml = metaPairs.length
+            ? '<div class="mdc-block"><h3>刮削信息</h3><div class="mdc-kv">' +
+              metaPairs
+                .map(([k, v]) => '<div><span class="k">' + k + '</span><span class="v">' + esc(v) + "</span></div>")
+                .join("") +
+              "</div>" +
+              (meta.plot || meta.outline
+                ? '<div class="mdc-plot">' + esc(meta.plot || meta.outline) + "</div>"
+                : "") +
+              (meta.genres?.length
+                ? '<div class="mdc-tags">' + meta.genres.map((g) => "<span>" + esc(g) + "</span>").join("") + "</div>"
+                : "") +
+              "</div>"
+            : "";
+          const galleryHtml = images.length
+            ? '<div class="mdc-block"><h3>刮削图片</h3><div class="mdc-gallery">' +
+              images
+                .map(
+                  (p) =>
+                    '<a href="image?path=' +
+                    encodeURIComponent(p) +
+                    '" target="_blank" rel="noopener" title="' +
+                    esc(p.split("/").pop()) +
+                    '"><img src="image?path=' +
+                    encodeURIComponent(p) +
+                    '" alt="' +
+                    esc(p.split("/").pop()) +
+                    '" loading="lazy"></a>',
+                )
+                .join("") +
+              "</div></div>"
+            : "";
           const groups = [];
           for (const l of d.logs) {
             const stage = logStage(l.message);
@@ -3727,19 +3823,25 @@
             (labels[j.status] || j.status) +
             '</span><span class="mdc-badge">刮削记录</span></div>' +
             '<button type="button" class="mdc-close" data-act="detailClose">关闭</button></div>' +
-            '<div class="mdc-hero"><div class="mdc-cover">🎬</div><div style="min-width:0">' +
+            '<div class="mdc-hero"><div class="mdc-cover">' +
+            coverHtml +
+            '</div><div style="min-width:0">' +
             '<h2 class="mdc-title">' +
-            esc(name) +
+            esc(meta.title || name) +
             '</h2><div class="mdc-sub">' +
             dt(j.changed) +
             (j.task ? " · 任务 #" + j.task : " · 自动扫描") +
             '</div><div class="mdc-file">' +
             esc(j.source) +
-            '</div></div></div><div class="mdc-grid"><div class="mdc-col"><h3>详细数据</h3><div class="mdc-kv">' +
+            '</div></div></div><div class="mdc-grid"><div class="mdc-col">' +
+            metaHtml +
+            '<div class="mdc-block"><h3>详细数据</h3><div class="mdc-kv">' +
             kv
               .map(([k, v]) => '<div><span class="k">' + k + '</span><span class="v">' + v + "</span></div>")
               .join("") +
-            '</div></div><div class="mdc-col"><h3>刮削日志</h3>' +
+            '</div></div></div><div class="mdc-col">' +
+            galleryHtml +
+            "<h3>刮削日志</h3>" +
             logsHtml +
             "</div></div>";
           $("detail").showModal();

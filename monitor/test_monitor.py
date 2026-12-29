@@ -522,6 +522,39 @@ class TestRouting(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.change({"action": "save", **{**s.DEFAULT, "workers": 9}})
 
+    def test_detail_scraped_metadata(self):
+        import time
+
+        out = s.MEDIA / "A" / "ABP-123.mp4"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"video")
+        out.with_suffix(".nfo").write_text(
+            "<movie><num>ABP-123</num><title>标题</title><plot>简介</plot>"
+            "<premiered>2026-01-01</premiered><year>2026</year><runtime>120</runtime>"
+            "<mpaa>JP-18+</mpaa><studio>SOD</studio><actor><name>演员A</name></actor>"
+            "<actor><name>演员B</name></actor><tag>中字</tag><tag>1080P</tag></movie>",
+            encoding="utf-8",
+        )
+        (out.parent / "ABP-123-poster.jpg").write_bytes(b"jpg")
+        with s.database() as db:
+            db.execute(
+                "INSERT INTO jobs(source,signature,config,status,changed,result,note) VALUES(?,?,?,?,?,?,?)",
+                (str(s.MEDIA / "in" / "ABP-123.mp4"), "sig", "cfg", "success", time.time(), str(out), "已生成 NFO"),
+            )
+        d = s.detail(s.ids()[0])
+        meta = d["job"]["meta"]
+        self.assertEqual(meta["num"], "ABP-123")
+        self.assertEqual(meta["title"], "标题")
+        self.assertEqual(meta["plot"], "简介")
+        self.assertEqual(meta["actors"], ["演员A", "演员B"])
+        self.assertEqual(meta["genres"], ["中字", "1080P"])
+        self.assertEqual(d["job"]["images"], ["A/ABP-123-poster.jpg"])
+        body, ctype = s.image("A/ABP-123-poster.jpg")
+        self.assertEqual(body, b"jpg")
+        self.assertEqual(ctype, "image/jpeg")
+        with self.assertRaises(ValueError):
+            s.image("../../etc/passwd")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -866,6 +866,80 @@ def delete_records(ids):
         )
 
 
+def nfo_info(result):
+    """Read the metadata and images produced by MDCx next to a successful output."""
+    try:
+        p = Path(result or "")
+        if not p.is_file() or not p.is_relative_to(MEDIA):
+            return {}, []
+        nfo = p.with_suffix(".nfo")
+        if not nfo.is_file():
+            cands = sorted(nfo.parent.glob("*.nfo"))
+            nfo = cands[0] if cands else None
+        if not nfo or not nfo.is_file() or nfo.is_symlink():
+            return {}, []
+        root = ET.parse(nfo).getroot()
+    except Exception:
+        return {}, []
+
+    def text(tag):
+        el = root.find(tag)
+        return (el.text or "").strip() if el is not None else ""
+
+    def many(tag):
+        return list(dict.fromkeys((e.text or "").strip() for e in root.findall(tag) if (e.text or "").strip()))
+
+    meta = {
+        k: text(k)
+        for k in (
+            "num",
+            "title",
+            "originaltitle",
+            "plot",
+            "outline",
+            "premiered",
+            "releasedate",
+            "year",
+            "runtime",
+            "mpaa",
+            "countrycode",
+            "director",
+            "studio",
+            "maker",
+            "publisher",
+            "label",
+            "rating",
+            "tagline",
+        )
+    }
+    meta["actors"] = many("actor/name")
+    meta["genres"] = many("tag") or many("genre")
+    meta["set"] = text("set/name") or text("set")
+    images = []
+    try:
+        for f in sorted(p.parent.iterdir()):
+            if f.is_file() and not f.is_symlink() and f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
+                images.append(str(f.relative_to(MEDIA)))
+    except OSError:
+        pass
+    return meta, images[:12]
+
+
+def image(rel):
+    rel = str(rel or "").strip("/")
+    parts = Path(rel).parts
+    if not parts or ".." in parts or any(p.startswith(".") for p in parts):
+        raise ValueError("路径不合法")
+    p = MEDIA.joinpath(*parts)
+    if not p.is_file() or p.is_symlink() or p.resolve() != p or not p.is_relative_to(MEDIA):
+        raise ValueError("文件不存在")
+    types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+    ctype = types.get(p.suffix.lower())
+    if not ctype or p.stat().st_size > 8 * 1024 * 1024:
+        raise ValueError("不支持的图片")
+    return p.read_bytes(), ctype
+
+
 def detail(job_id):
     job_id = int(job_id)
     with database() as db:
@@ -884,6 +958,9 @@ def detail(job_id):
         if retry and retry["at"] is not None:
             item["retry"] = dict(retry)
         logs = [dict(r) for r in db.execute("SELECT at,message FROM job_logs WHERE job=? ORDER BY id", (job_id,))]
+        meta, images = nfo_info(item.get("result"))
+        item["meta"] = meta
+        item["images"] = images
         return dict(job=item, logs=logs)
 
 
@@ -1072,12 +1149,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def address_string(self):
         return "nginx"
 
-    def reply(self, obj, status=200):
+    def reply(self, obj, status=200, ctype=None):
         data = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
         self.send_response(status)
         self.send_header(
             "Content-Type",
-            ("text/html" if isinstance(obj, bytes) else "application/json") + "; charset=utf-8",
+            ctype or (("text/html" if isinstance(obj, bytes) else "application/json") + "; charset=utf-8"),
         )
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -1126,6 +1203,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     )
                 }
             )
+        elif parts.path == "/image":
+            q = parse_qs(parts.query, keep_blank_values=True)
+            try:
+                body, ctype = image(q.get("path", [""])[0])
+                self.reply(body, ctype=ctype)
+            except ValueError:
+                self.reply({"error": "图片不存在"}, 404)
         elif parts.path == "/browse":
             q = parse_qs(parts.query, keep_blank_values=True)
             self.reply(browse(q.get("path", [""])[0]))
