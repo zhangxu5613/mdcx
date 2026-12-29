@@ -790,22 +790,28 @@ def create_task(data):
 
 
 def delete_records(ids):
-    if not isinstance(ids, list) or not ids or len(ids) > 200:
-        raise ValueError("请选择要删除的记录（单次最多 200 条）")
+    if not isinstance(ids, list) or not ids:
+        raise ValueError("请选择要删除的记录")
     ids = list(dict.fromkeys(int(i) for i in ids))
     with lock, database() as db:
-        marks = ",".join("?" * len(ids))
-        job_ids = [r[0] for r in db.execute(f"SELECT id FROM jobs WHERE id IN ({marks})", ids)]
-        if job_ids:
-            marks = ",".join("?" * len(job_ids))
-            db.execute(f"DELETE FROM job_logs WHERE job IN ({marks})", job_ids)
-            db.execute(f"DELETE FROM subtitles WHERE job IN ({marks})", job_ids)
-            db.execute(f"DELETE FROM jobs WHERE id IN ({marks})", job_ids)
-        resolved = [i for i in ids if i not in set(job_ids)]
-        if resolved:
-            marks = ",".join("?" * len(resolved))
-            db.execute(f"DELETE FROM retries WHERE job IN ({marks})", resolved)
-        log(db, "删除记录 #" + ", #".join(str(i) for i in ids[:20]) + (" ..." if len(ids) > 20 else ""))
+        for start in range(0, len(ids), 400):
+            chunk = ids[start : start + 400]
+            marks = ",".join("?" * len(chunk))
+            job_ids = [r[0] for r in db.execute(f"SELECT id FROM jobs WHERE id IN ({marks})", chunk)]
+            if job_ids:
+                marks = ",".join("?" * len(job_ids))
+                db.execute(f"DELETE FROM job_logs WHERE job IN ({marks})", job_ids)
+                db.execute(f"DELETE FROM subtitles WHERE job IN ({marks})", job_ids)
+                db.execute(f"DELETE FROM jobs WHERE id IN ({marks})", job_ids)
+            resolved = [i for i in chunk if i not in set(job_ids)]
+            if resolved:
+                marks = ",".join("?" * len(resolved))
+                db.execute(f"DELETE FROM retries WHERE job IN ({marks})", resolved)
+        log(
+            db,
+            "删除记录 #" + ", #".join(str(i) for i in ids[:20]) +
+            (" ... 共 " + str(len(ids)) + " 条" if len(ids) > 20 else ""),
+        )
 
 
 def detail(job_id):

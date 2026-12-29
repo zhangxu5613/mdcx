@@ -482,6 +482,23 @@ class TestRouting(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.create_task({"path": str(s.MEDIA.parent)})
 
+    def test_delete_many_records(self):
+        import time
+
+        now = time.time()
+        with s.database() as db:
+            for i in range(450):
+                db.execute(
+                    "INSERT INTO jobs(source,signature,config,status,changed) VALUES(?,?,?,?,?)",
+                    ("bulk-%03d.mp4" % i, "sig" + str(i), "cfg", "failed", now + i),
+                )
+        all_ids = s.ids()
+        self.assertEqual(len(all_ids), 450)
+        s.change({"action": "delete", "ids": all_ids})
+        self.assertEqual(s.ids(), [])
+        with s.database() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM job_logs").fetchone()[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
