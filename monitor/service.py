@@ -115,7 +115,7 @@ def initialize():
             (time.time(),),
         )
         db.execute(
-            "UPDATE jobs SET status='queued',changed=? WHERE status='running' "
+            "UPDATE jobs SET status='queued',changed=? WHERE status IN ('running','waiting') "
             "AND task IN (SELECT id FROM tasks WHERE kind IN ('folder','file'))",
             (time.time(),),
         )
