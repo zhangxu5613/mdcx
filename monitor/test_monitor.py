@@ -290,6 +290,34 @@ class TestRouting(unittest.TestCase):
                 self.assertEqual(result["label"], "DNS 非公网地址")
                 modules["httpx"].Client.assert_not_called()
 
+    def test_batch_actions(self):
+        import time
+
+        now = time.time()
+        with s.database() as db:
+            k = s.key(s.config(db))
+            rows = [
+                ("f1.mp4", "failed", ""),
+                ("f2.mp4", "error", ""),
+                ("s1.mp4", "success", "/media/A/s1.mp4"),
+                ("s2.mp4", "success", "/media/A/s2.mp4"),
+            ]
+            ids = [
+                db.execute(
+                    "INSERT INTO jobs(source,signature,config,status,changed,result) VALUES(?,?,?,?,?,?)",
+                    (src, str(i), k, status, now + i, result),
+                ).lastrowid
+                for i, (src, status, result) in enumerate(rows, 1)
+            ]
+        s.change({"action": "retry", "ids": ids[:2]})
+        with s.database() as db:
+            statuses = [r[0] for r in db.execute("SELECT status FROM jobs WHERE id IN (?,?) ORDER BY id", ids[:2])]
+        self.assertEqual(statuses, ["waiting", "waiting"])
+        s.change({"action": "subtitle", "ids": ids[2:]})
+        with s.database() as db:
+            subs = [r[0] for r in db.execute("SELECT status FROM subtitles WHERE job IN (?,?) ORDER BY job", ids[2:])]
+        self.assertEqual(subs, ["queued", "queued"])
+
     def test_proxy_field_is_visible(self):
         field = next(f for f in s.opt.FIELDS if f["key"] == "proxy")
         self.assertEqual(field["kind"], "text")

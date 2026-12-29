@@ -1594,11 +1594,15 @@
             }).map(([k, t]) => [k, t, sum(statusFilters[k])]),
           );
           const filtered = data.filtered_total ?? total;
+          const allSelected = jobs.length > 0 && jobs.every((j) => selectedJobs.has(j.id));
           html =
             head(
               "刮削记录",
               '<div class="actions"><a class="btn" href="#settings/subtitles">字幕设置</a>' +
                 btn("refresh", "刷新") +
+                btn("selectAll", allSelected ? "取消全选" : "全选") +
+                btn("retrySelected", "批量重试") +
+                btn("subtitleSelected", "批量下载字幕") +
                 btn("delete", "删除选中" + (selectedJobs.size ? " (" + selectedJobs.size + ")" : "")) +
                 "</div>",
             ) +
@@ -2954,7 +2958,29 @@
         } else if (a == "detailClose") $("detail").close();
         else if (a == "pickFolder") openPicker("folder");
         else if (a == "pickFile") openPicker("file");
-        else if (a == "delete") {
+        else if (a == "selectAll") {
+          const boxes = [...document.querySelectorAll("#view input.pick")];
+          const all = boxes.length > 0 && boxes.every((b) => b.checked);
+          for (const b of boxes) {
+            b.checked = !all;
+            const id = Number(b.dataset.id);
+            if (all) selectedJobs.delete(id);
+            else selectedJobs.add(id);
+          }
+          render();
+        } else if (a == "retrySelected" || a == "subtitleSelected") {
+          if (!selectedJobs.size) {
+            toast("请先勾选记录");
+            return;
+          }
+          const retry = a == "retrySelected";
+          const ids = [...selectedJobs];
+          selectedJobs.clear();
+          act(
+            { action: retry ? "retry" : "subtitle", ids },
+            retry ? "已安排批量重试" : "已安排批量下载字幕",
+          );
+        } else if (a == "delete") {
           if (!selectedJobs.size) {
             toast("请先勾选要删除的记录");
             return;

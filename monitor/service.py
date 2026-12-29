@@ -631,23 +631,36 @@ def change(data):
             log(db, "单独刮削 #" + str(job["id"]))
             log_job(db, job["id"], "手动安排单独刮削")
         elif action == "subtitle":
-            job = int(data["id"])
-            if not db.execute(
-                "SELECT 1 FROM jobs WHERE id=? AND config=? AND status='success' AND result!=''", (job, key(cfg))
-            ).fetchone():
+            ids = [int(i) for i in data["ids"]] if "ids" in data else [int(data["id"])]
+            jobs = [
+                i
+                for i in ids
+                if db.execute(
+                    "SELECT 1 FROM jobs WHERE id=? AND config=? AND status='success' AND result!=''", (i, key(cfg))
+                ).fetchone()
+            ]
+            if not jobs:
                 raise ValueError("仅支持当前目录的成功输出")
-            subtitles.queue(db, job)
+            for job in jobs:
+                subtitles.queue(db, job)
+            log(db, "安排下载字幕 #" + ", #".join(str(i) for i in jobs[:20]))
         elif action == "retry":
-            cleanup.remember(db, int(data["id"]))
-            count = db.execute(
-                "UPDATE jobs SET status='waiting',changed=? WHERE id=? AND status IN ('failed','error') AND config=?",
-                (time.time(), int(data["id"]), key(cfg)),
-            ).rowcount
+            ids = [int(i) for i in data["ids"]] if "ids" in data else [int(data["id"])]
+            count, retried = 0, []
+            for job in ids:
+                cleanup.remember(db, job)
+                n = db.execute(
+                    "UPDATE jobs SET status='waiting',changed=? WHERE id=? AND status IN ('failed','error') AND config=?",
+                    (time.time(), job, key(cfg)),
+                ).rowcount
+                if n:
+                    count += n
+                    retried.append(job)
+                    log_job(db, job, "手动安排重试")
             if not count:
                 raise ValueError("该记录不可重试，请检查目录设置")
             scanning = True
-            log(db, "安排重试 #" + str(data["id"]))
-            log_job(db, data["id"], "手动安排重试")
+            log(db, "安排重试 #" + ", #".join(str(i) for i in retried[:20]))
         else:
             raise ValueError("未知操作")
     wake.set()
