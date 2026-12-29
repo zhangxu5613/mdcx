@@ -78,8 +78,14 @@ def initialize():
         config TEXT, status TEXT, changed REAL, result TEXT DEFAULT '', note TEXT DEFAULT '',
         UNIQUE(source,signature,config));
         CREATE TABLE IF NOT EXISTS events(at REAL, message TEXT);
+        CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, path TEXT, kind TEXT, created REAL, changed REAL);
+        CREATE TABLE IF NOT EXISTS job_logs(id INTEGER PRIMARY KEY, job INTEGER, at REAL, message TEXT);
         CREATE INDEX IF NOT EXISTS by_status ON jobs(status,id);
+        CREATE INDEX IF NOT EXISTS by_job ON job_logs(job,id);
         """)
+        if "task" not in {r[1] for r in db.execute("PRAGMA table_info(jobs)")}:
+            db.execute("ALTER TABLE jobs ADD COLUMN task INTEGER")
+        db.execute("CREATE INDEX IF NOT EXISTS by_task ON jobs(task)")
         dedup.initialize(db)
         cleanup.initialize(db)
         subtitles.initialize(db)
@@ -147,6 +153,12 @@ def config(db):
 def log(db, msg):
     db.execute("INSERT INTO events VALUES(?,?)", (time.time(), msg))
     db.execute("DELETE FROM events WHERE rowid <= (SELECT max(rowid) - 500 FROM events)")
+
+
+def log_job(db, job, msg):
+    if job is None:
+        return
+    db.execute("INSERT INTO job_logs(job,at,message) VALUES(?,?,?)", (int(job), time.time(), str(msg)[:1000]))
 
 
 def submounts():
@@ -304,23 +316,42 @@ def scan(manual=False):
         warning = ""
 
 
-def scrape(p, options=None):
+def scrape(p, options=None, job=None):
     options = options or {}
-    try:
-        with tempfile.TemporaryDirectory() as folder:
-            stats = Path(folder) / "counts.json"
+    trace = ""
+    with tempfile.TemporaryDirectory() as folder:
+        stats = Path(folder) / "counts.json"
+        logfile = Path(folder) / "trace.log"
+        try:
             process = subprocess.run(
-                [sys.executable, str(BASE / "worker.py"), str(p), str(profile()), str(stats)],
-                stdout=subprocess.DEVNULL,
+                [sys.executable, str(BASE / "worker.py"), str(p), str(profile()), str(stats), str(logfile)],
+                stdout=subprocess.PIPE,
                 check=False,
                 stderr=subprocess.STDOUT,
                 timeout=options.get("deadline", 900),
                 input=json.dumps(options).encode(),
             )
-            if stats.exists():
-                record(json.loads(stats.read_text()))
-    except subprocess.TimeoutExpired:
-        return False, "刮削超时"
+        except subprocess.TimeoutExpired:
+            if logfile.exists():
+                trace = logfile.read_text(errors="replace")
+            if trace:
+                with database() as db:
+                    for line in trace.splitlines():
+                        if line.strip():
+                            log_job(db, job, line.strip())
+            return False, "刮削超时"
+        if logfile.exists():
+            trace = logfile.read_text(errors="replace")
+        out = process.stdout.decode(errors="replace") if process.stdout else ""
+        if out.strip():
+            trace = (trace + "\n" + out) if trace else out
+        if stats.exists():
+            record(json.loads(stats.read_text()))
+    if trace:
+        with database() as db:
+            for line in trace.splitlines():
+                if line.strip():
+                    log_job(db, job, line.strip())
     if process.returncode == 0 and not options.get("write_nfo", True):
         return True, "刮削完成"
     if process.returncode == 0 and any(p.parent.glob("*.nfo")):
@@ -376,6 +407,8 @@ def place(row, cfg, runner=scrape):
                 if options["dedup_archive"]:
                     match["archive"] = dedup.archive(MEDIA, src, row["id"])
                 check()
+                with database() as db:
+                    log_job(db, row["id"], f"去重命中 · {match['method']} · 与成功记录 #{match['original']} 内容一致")
                 return "duplicate", match["result"], f"与成功记录 #{match['original']} 内容一致，已跳过刮削"
     staging = MEDIA / ".mdcx-tmp"
     if staging.resolve() != staging:
@@ -385,7 +418,9 @@ def place(row, cfg, runner=scrape):
         staged = Path(work) / src.name
         os.link(src, staged, follow_symlinks=False)
         options["_input"] = str(src)
-        ok, note = runner(staged, options) if runner is scrape else runner(staged)
+        with database() as db:
+            log_job(db, row["id"], "已创建临时硬链接，启动 MDCx 刮削引擎")
+        ok, note = runner(staged, options, row["id"]) if runner is scrape else runner(staged)
         check()
         if ok:
             issue = features.verify(src, Path(work), options)
@@ -488,6 +523,7 @@ def process_one(runner=scrape):
             db.execute("DELETE FROM jobs WHERE id=?", (row["id"],))
             return True
         log(db, "开始刮削 " + row["source"])
+        log_job(db, row["id"], "任务开始 · 源文件 " + row["source"])
     try:
         status, result, note = place(row, cfg, runner)
     except Exception as e:
@@ -502,6 +538,7 @@ def process_one(runner=scrape):
             "UPDATE jobs SET status=?,result=?,note=?,changed=? WHERE id=?",
             (status, result, note, time.time(), row["id"]),
         )
+        log_job(db, row["id"], f"刮削结束 · 状态 {status} · 输出 {result or '无'} · {note}")
         dedup.finish(db, row, status, result, cfg.get("_match"))
         if settings["subtitle_auto"] and status == "success" and result:
             subtitles.queue(db, row["id"])
@@ -538,6 +575,11 @@ def change(data):
     if action == "scan":
         scan(True)
         return
+    if action == "task":
+        return {"ok": True, "task": create_task(data)}
+    if action == "delete":
+        delete_records(data.get("ids"))
+        return {"ok": True}
     with lock, database() as db:
         cfg = config(db)
         if action == "save":
@@ -587,6 +629,7 @@ def change(data):
             )
             scanning = True
             log(db, "单独刮削 #" + str(job["id"]))
+            log_job(db, job["id"], "手动安排单独刮削")
         elif action == "subtitle":
             job = int(data["id"])
             if not db.execute(
@@ -604,21 +647,190 @@ def change(data):
                 raise ValueError("该记录不可重试，请检查目录设置")
             scanning = True
             log(db, "安排重试 #" + str(data["id"]))
+            log_job(db, data["id"], "手动安排重试")
         else:
             raise ValueError("未知操作")
     wake.set()
 
 
-def state(offset=0, duplicates=False, status=""):
+def media_extensions(options):
+    return {
+        ext.lower() for ext in options.get("media_type", json.loads(profile().read_text())["media_type"])
+    } - {".strm"}
+
+
+def browse(rel=""):
+    rel = str(rel or "").strip("/")
+    parts = Path(rel).parts
+    if ".." in parts or any(p.startswith(".") for p in parts):
+        raise ValueError("路径不合法")
+    current = MEDIA.joinpath(*parts)
+    if not current.is_dir() or current.is_symlink() or current.resolve() != current:
+        raise ValueError("目录不存在或不可访问")
+    with database() as db:
+        cfg = config(db)
+        options = {**opt.CUSTOM, **overrides(db)}
+    extensions = media_extensions(options)
+    skip = exclusions(cfg) | submounts()
+    folders, files = [], []
+    for entry in sorted(current.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold())):
+        if entry.name.startswith(".") or entry.is_symlink():
+            continue
+        if any(entry.is_relative_to(s) or s.is_relative_to(entry) for s in skip):
+            continue
+        if entry.is_dir():
+            folders.append(dict(name=entry.name, path=str(entry.relative_to(MEDIA))))
+        elif entry.is_file() and entry.suffix.lower() in extensions:
+            files.append(dict(name=entry.name, path=str(entry.relative_to(MEDIA)), size=entry.stat().st_size))
+    return dict(path=str(current.relative_to(MEDIA)), folders=folders, files=files)
+
+
+def create_task(data):
+    global scanning
+    raw = str(data.get("path", "")).strip()
+    target = Path(raw)
+    if (
+        not target.is_absolute()
+        or ".." in target.parts
+        or not target.is_relative_to(MEDIA)
+        or target.resolve() != target
+        or target.is_symlink()
+    ):
+        raise ValueError("路径必须在 /media 下，不可使用上级路径或软链接")
+    if any(part.startswith(".") for part in target.relative_to(MEDIA).parts):
+        raise ValueError("不可选择隐藏目录或文件")
+    with lock, database() as db:
+        cfg = config(db)
+        options = {**opt.CUSTOM, **overrides(db)}
+        if target in exclusions(cfg) or any(target.is_relative_to(s) for s in submounts()):
+            raise ValueError("输出目录、临时目录及独立挂载内不可创建任务")
+        roots = directories(cfg, options)
+        if not any(target.is_relative_to(r) for r in roots):
+            raise ValueError("请选择监控目录内的文件夹或视频文件")
+        extensions = media_extensions(options)
+        minimum = max(1, options["min_mb"] * 1048576)
+        now = time.time()
+        k = key(cfg)
+        candidates = []
+        if target.is_dir():
+            skip = exclusions(cfg) | submounts()
+            for folder, dirs, files in os.walk(target, onerror=lambda e: (_ for _ in ()).throw(e)):
+                parent = Path(folder)
+                dirs[:] = [
+                    d
+                    for d in dirs
+                    if options["recurse"]
+                    and parent / d not in skip
+                    and d not in options["blocked_dirs"]
+                    and not d.startswith(".")
+                    and not d.endswith((".part", ".tmp", ".downloading"))
+                ]
+                for name in files:
+                    p = parent / name
+                    if (
+                        p in skip
+                        or name.startswith(".")
+                        or p.suffix.lower() not in extensions
+                        or any(word.casefold() in name.casefold() for word in options["exclude"])
+                        or (options["skip_existing"] and p.with_suffix(".nfo").is_file())
+                        or p.is_symlink()
+                    ):
+                        continue
+                    try:
+                        if not p.is_file() or p.stat().st_size < minimum or p.resolve() != p:
+                            continue
+                        candidates.append((p, signature(p)))
+                    except FileNotFoundError:
+                        continue
+            kind = "folder"
+        elif target.is_file():
+            if target.suffix.lower() not in extensions or target.stat().st_size < minimum:
+                raise ValueError("请选择受支持的视频文件")
+            candidates = [(target, signature(target))]
+            kind = "file"
+        else:
+            raise ValueError("路径不存在")
+        task_id = db.execute(
+            "INSERT INTO tasks(path,kind,created,changed) VALUES(?,?,?,?)", (str(target), kind, now, now)
+        ).lastrowid
+        for p, sig in candidates:
+            old = db.execute(
+                "SELECT id,status FROM jobs WHERE source=? AND signature=? AND config=?", (str(p), sig, k)
+            ).fetchone()
+            if old:
+                db.execute(
+                    "UPDATE jobs SET task=?,status='queued',changed=?,result='',note='' WHERE id=?",
+                    (task_id, now, old["id"]),
+                )
+                job_id = old["id"]
+            else:
+                job_id = db.execute(
+                    "INSERT INTO jobs(source,signature,config,status,changed,task) VALUES(?,?,?,'queued',?,?)",
+                    (str(p), sig, k, now, task_id),
+                ).lastrowid
+            log_job(db, job_id, f"手动任务 #{task_id} · {'重新入队' if old else '已入队'}")
+        log(db, f"创建任务 #{task_id} · {'文件夹' if kind == 'folder' else '单文件'} · {target} · {len(candidates)} 个文件")
+        scanning = True
+    wake.set()
+    return task_id
+
+
+def delete_records(ids):
+    if not isinstance(ids, list) or not ids or len(ids) > 200:
+        raise ValueError("请选择要删除的记录（单次最多 200 条）")
+    ids = list(dict.fromkeys(int(i) for i in ids))
+    with lock, database() as db:
+        marks = ",".join("?" * len(ids))
+        job_ids = [r[0] for r in db.execute(f"SELECT id FROM jobs WHERE id IN ({marks})", ids)]
+        if job_ids:
+            marks = ",".join("?" * len(job_ids))
+            db.execute(f"DELETE FROM job_logs WHERE job IN ({marks})", job_ids)
+            db.execute(f"DELETE FROM subtitles WHERE job IN ({marks})", job_ids)
+            db.execute(f"DELETE FROM jobs WHERE id IN ({marks})", job_ids)
+        resolved = [i for i in ids if i not in set(job_ids)]
+        if resolved:
+            marks = ",".join("?" * len(resolved))
+            db.execute(f"DELETE FROM retries WHERE job IN ({marks})", resolved)
+        log(db, "删除记录 #" + ", #".join(str(i) for i in ids[:20]) + (" ..." if len(ids) > 20 else ""))
+
+
+def detail(job_id):
+    job_id = int(job_id)
+    with database() as db:
+        row = db.execute("SELECT * FROM job_history WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        if item["status"] == "success" and item["result"]:
+            sub = db.execute("SELECT status,note,updated FROM subtitles WHERE job=?", (job_id,)).fetchone()
+            if sub:
+                item["subtitle"] = dict(sub)
+        match = db.execute("SELECT * FROM matches WHERE job=?", (job_id,)).fetchone()
+        if match:
+            item["match"] = dict(match)
+        retry = db.execute("SELECT * FROM retries WHERE job=?", (job_id,)).fetchone()
+        if retry and retry["at"] is not None:
+            item["retry"] = dict(retry)
+        logs = [dict(r) for r in db.execute("SELECT at,message FROM job_logs WHERE job=? ORDER BY id", (job_id,))]
+        return dict(job=item, logs=logs)
+
+
+def state(offset=0, duplicates=False, status="", task=""):
     with database() as db:
         show = overrides(db).get("show_resolved", True)
         statuses = STATUS_FILTERS.get(status)
-        clause = "1=1"
-        params = (show,)
+        clauses = ["(? OR status!='resolved')"]
+        params = [show]
         if statuses:
-            clause = "status IN (" + ",".join("?" * len(statuses)) + ")"
-            params = (show, *statuses)
-        where = "(? OR status!='resolved') AND " + clause
+            clauses.append("status IN (" + ",".join("?" * len(statuses)) + ")")
+            params.extend(statuses)
+        if task:
+            try:
+                clauses.append("task=?")
+                params.append(int(task))
+            except ValueError:
+                clauses.append("1=0")
+        where = " AND ".join(clauses)
         jobs = [
             dict(r)
             for r in db.execute(
@@ -634,7 +846,7 @@ def state(offset=0, duplicates=False, status=""):
         active = [
             dict(r)
             for r in db.execute(
-                "SELECT id,source,status,changed,result,note FROM jobs WHERE status IN ('running','waiting','queued') ORDER BY status='running' DESC,id LIMIT 50"
+                "SELECT id,source,status,changed,result,note,task FROM jobs WHERE status IN ('running','waiting','queued') ORDER BY status='running' DESC,id LIMIT 50"
             )
         ]
         counts = dict(
@@ -642,9 +854,13 @@ def state(offset=0, duplicates=False, status=""):
         )
         filtered_total = (
             db.execute("SELECT count(*) FROM job_history WHERE " + where, params).fetchone()[0]
-            if statuses
+            if statuses or task
             else sum(counts.values())
         )
+        tasks = [dict(r, stats={}) for r in db.execute("SELECT * FROM tasks ORDER BY id DESC LIMIT 100")]
+        for t in tasks:
+            t["stats"] = dict(db.execute("SELECT status,count(*) FROM jobs WHERE task=? GROUP BY status", (t["id"],)))
+            t["total"] = sum(t["stats"].values())
         events = [dict(r) for r in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 120")]
         week = db.execute(
             "SELECT count(*) FROM jobs WHERE status='success' AND changed>?",
@@ -659,6 +875,7 @@ def state(offset=0, duplicates=False, status=""):
             jobs=jobs,
             active=active,
             counts=counts,
+            tasks=tasks,
             filtered_total=filtered_total,
             events=events,
             week=week,
@@ -760,7 +977,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if self.path == "/":
+        parts = urlsplit(self.path)
+        if parts.path == "/":
             self.reply((BASE / "index.html").read_bytes())
         elif self.path == "/options":
             try:
@@ -769,13 +987,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply({"error": "配置加载失败，请检查当前的桌面 JSON 配置"}, 400)
         elif self.path == "/health":
             self.reply({"ok": True})
-        elif urlsplit(self.path).path == "/state":
-            q = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+        elif parts.path == "/state":
+            q = parse_qs(parts.query, keep_blank_values=True)
             try:
                 offset = min(max(int(q.get("offset", ["0"])[0]), 0), 9999999)
             except ValueError:
                 offset = 0
-            self.reply(state(offset, "duplicates" in q, q.get("status", [""])[0]))
+            self.reply(
+                state(
+                    offset,
+                    "duplicates" in q,
+                    q.get("status", [""])[0],
+                    q.get("task", [""])[0],
+                )
+            )
+        elif parts.path == "/browse":
+            q = parse_qs(parts.query, keep_blank_values=True)
+            self.reply(browse(q.get("path", [""])[0]))
+        elif parts.path == "/detail":
+            q = parse_qs(parts.query, keep_blank_values=True)
+            try:
+                item = detail(q.get("id", [""])[0])
+            except ValueError:
+                item = None
+            self.reply(item or {"error": "记录不存在"}, 200 if item else 404)
         else:
             self.reply({}, 404)
 

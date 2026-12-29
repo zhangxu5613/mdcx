@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 
-def run(video, profile, scratch, overrides=None):
+def run(video, profile, scratch, overrides=None, trace=None):
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from PyQt5.QtWidgets import QApplication
 
@@ -66,6 +66,16 @@ def run(video, profile, scratch, overrides=None):
 
     if manager.load():
         raise RuntimeError("invalid MDCx settings")
+    trace_file = None
+    if trace:
+        trace_file = Path(trace).open("a", encoding="utf-8")
+        from mdcx.signals import signal_qt
+
+        def capture(text):
+            trace_file.write(str(text) + "\n")
+            trace_file.flush()
+
+        signal_qt.log_text.connect(capture)
     disabled = set((overrides or {}).get("disabled_sites", []))
 
     class Tracked:
@@ -119,8 +129,11 @@ def run(video, profile, scratch, overrides=None):
             except Exception as exc:
                 catalog.outcome("actors", time.monotonic(), False, type(exc).__name__)
     finally:
-        if len(sys.argv) == 4 and Path(sys.argv[0]).name == "worker.py":
+        if len(sys.argv) >= 4 and Path(sys.argv[0]).name == "worker.py":
             Path(sys.argv[3]).write_text(json.dumps(catalog.STATS))
+        if trace_file:
+            trace_file.write("站点查询明细: " + json.dumps(catalog.STATS, ensure_ascii=False) + "\n")
+            trace_file.close()
     if Flags.succ_count == 1 and not Flags.fail_count:
         return 0
     return 2 if Flags.fail_count else 3
@@ -134,5 +147,6 @@ if __name__ == "__main__":
                 Path(sys.argv[2]),
                 Path(tmp),
                 json.loads(sys.stdin.read() or "{}"),
+                Path(sys.argv[4]) if len(sys.argv) > 4 else None,
             )
         )

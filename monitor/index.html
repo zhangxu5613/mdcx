@@ -377,6 +377,86 @@
         padding: 12px;
         border-bottom: 1px solid var(--line);
       }
+      #picker,
+      #detail {
+        width: min(760px, 95vw);
+      }
+      #picker .path,
+      #detail .meta {
+        color: var(--sub);
+        font-size: 12px;
+        overflow-wrap: anywhere;
+        margin: 8px 0;
+      }
+      #pickerList {
+        max-height: 52vh;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        margin: 12px 0;
+      }
+      #pickerList .entry {
+        border-bottom: 1px solid var(--line);
+      }
+      #pickerList .entry:last-child {
+        border-bottom: 0;
+      }
+      #pickerList .entry button {
+        width: 100%;
+        text-align: left;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        padding: 9px 12px;
+      }
+      #pickerList .entry button:hover,
+      #pickerList .entry button.on {
+        background: var(--shade);
+      }
+      #detail .trace {
+        max-height: 55vh;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        line-height: 1.6;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      #detail .trace > div {
+        display: flex;
+        gap: 10px;
+        padding: 2px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      #detail .trace time {
+        color: var(--sub);
+        flex: none;
+      }
+      .item input.pick {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        accent-color: var(--primary, #3b7ddd);
+        cursor: pointer;
+      }
+      .tag.task {
+        background: var(--shade);
+        color: var(--fg);
+        text-decoration: none;
+      }
+      .filters select {
+        padding: 5px 10px;
+        min-height: 28px;
+        font-size: 12px;
+        border: 1px solid var(--line);
+        background: var(--paper);
+        color: inherit;
+        border-radius: 8px;
+        max-width: 100%;
+      }
       #toast {
         position: fixed;
         bottom: 25px;
@@ -974,6 +1054,19 @@
       <input id="query" placeholder="搜索页面或最近的文件" aria-label="搜索" />
       <div id="matches"></div>
     </dialog>
+    <dialog id="picker">
+      <div class="row"><h2 id="pickerTitle">选择路径</h2><button type="button" data-act="pickerClose">关闭</button></div>
+      <div class="path" id="pickerPath"></div>
+      <div class="actions">
+        <button type="button" data-act="pickerUp">↑ 上一级</button>
+        <button type="button" class="primary" id="pickerConfirm">选择</button>
+      </div>
+      <div id="pickerList"></div>
+    </dialog>
+    <dialog id="detail">
+      <div class="row"><h2>记录详情</h2><button type="button" data-act="detailClose">关闭</button></div>
+      <div id="detailBody"></div>
+    </dialog>
     <div id="toast" hidden role="status"></div>
     <script>
       const $ = (id) => document.getElementById(id),
@@ -1033,9 +1126,14 @@
         page,
         offset = 0,
         historyFilter = "",
+        historyTask = "",
+        pickerMode = "folder",
+        pickerPath = "",
+        pickerSelected = "",
         paused = false,
         timer,
         seq = 0;
+      const selectedJobs = new Set();
       const dt = (t) =>
         t
           ? new Date(t * 1000).toLocaleString("zh-CN", { hour12: false })
@@ -1149,12 +1247,19 @@
           "</div>"
         );
       }
-      function rows(jobs, empty) {
+      function rows(jobs, empty, opts = {}) {
         return (
           jobs
             .map(
               (j) =>
-                '<div class="item"><span class="tag ' +
+                '<div class="item">' +
+                (opts.select
+                  ? `<input type="checkbox" class="pick" data-id="${j.id}" aria-label="选择记录 #${j.id}" ${selectedJobs.has(j.id) ? "checked" : ""}>`
+                  : "") +
+                (j.task
+                  ? `<a class="tag task" href="#history/${j.task}" title="查看任务 #${j.task} 的记录">任务 #${j.task}</a>`
+                  : '<span class="tag">自动</span>') +
+                '<span class="tag ' +
                 j.status +
                 '">' +
                 labels[j.status] +
@@ -1173,6 +1278,7 @@
                 "</small></div><time>" +
                 dt(j.changed) +
                 "</time>" +
+                (opts.detail ? btn("detail" + j.id, "详情") : "") +
                 (["failed", "error"].includes(j.status)
                   ? btn("retry" + j.id, "重试")
                   : j.status === "success" &&
@@ -1318,6 +1424,7 @@
               "刮削记录",
               '<div class="actions"><a class="btn" href="#settings/subtitles">字幕设置</a>' +
                 btn("refresh", "刷新") +
+                btn("delete", "删除选中" + (selectedJobs.size ? " (" + selectedJobs.size + ")" : "")) +
                 "</div>",
             ) +
             alert +
@@ -1328,28 +1435,43 @@
                   `<button type="button" data-filter="${k}" class="${historyFilter === k ? "primary" : ""}">${t} ${n}</button>`,
               )
               .join("") +
-            "</div></div>" +
+            "</div>" +
+            '<select id="historyTask" aria-label="按任务 ID 筛选"><option value="">全部任务</option>' +
+            (data.tasks || [])
+              .map(
+                (t) =>
+                  `<option value="${t.id}" ${historyTask === String(t.id) ? "selected" : ""}>#${t.id} · ${t.kind === "file" ? "单文件" : "文件夹"} ${esc(t.path)}</option>`,
+              )
+              .join("") +
+            "</select></div>" +
             section(
               "共 " +
                 total +
                 " 条 · 已解决 " +
                 (c.resolved || 0) +
                 " 条" +
-                (historyFilter ? " · 筛选结果 " + filtered + " 条" : ""),
+                (historyFilter || historyTask ? " · 筛选结果 " + filtered + " 条" : ""),
               '<div class="actions">' +
+                (historyTask ? '<a href="#history">清除任务筛选</a>' : "") +
                 (offset ? btn("prev", "上一页") : "") +
                 (offset + 50 < filtered ? btn("next", "下一页") : "") +
                 "</div>",
             ) +
             rows(
               jobs,
-              historyFilter
-                ? '<div class="empty"><b>当前筛选下暂无记录</b><p>切换其他状态查看刮削记录。</p></div>'
+              historyFilter || historyTask
+                ? '<div class="empty"><b>当前筛选下暂无记录</b><p>切换其他状态或任务查看刮削记录。</p></div>'
                 : "",
+              { select: true, detail: true },
             );
         } else if (page == "task") {
           html =
-            head("手动任务", scan) +
+            head(
+              "手动任务",
+              btn("pickFolder", '选择文件夹创建任务', "primary") +
+                btn("pickFile", "选择单个文件创建任务") +
+                scan,
+            ) +
             alert +
             section(
               "扫描当前监控目录",
@@ -1359,14 +1481,45 @@
             esc(f.source) +
             '</p><p class="hint">递归检查新增或已变更的视频，已完成的任务会跳过。文件稳定 ' +
             f.stable +
-            " 秒后开始刮削。失败的任务可在刮削记录中重试。</p><small>上次检查　" +
+            " 秒后开始刮削。手动选择文件夹或单个文件可直接创建任务并分配任务 ID，无需等待稳定时间。</p><small>上次检查　" +
             dt(data.last) +
             "</small>" +
             section("当前队列") +
             rows(data.active).replace(
               /<div class="empty">.*/,
               '<div class="empty">暂无等待中的任务</div>',
-            );
+            ) +
+            section("任务列表", "<small>按任务 ID 展示</small>") +
+            ((data.tasks || []).length
+              ? (data.tasks || [])
+                  .map((t) => {
+                    const s = t.stats || {};
+                    return (
+                      '<div class="item"><span class="tag task">#' +
+                      t.id +
+                      "</span><div>" +
+                      (t.kind === "file" ? "单文件" : "文件夹") +
+                      " · " +
+                      esc(t.path) +
+                      "<small>共 " +
+                      t.total +
+                      " 个 · 成功 " +
+                      (s.success || 0) +
+                      " · 失败 " +
+                      ((s.failed || 0) + (s.error || 0)) +
+                      " · 刮削中 " +
+                      (s.running || 0) +
+                      " · 排队中 " +
+                      ((s.queued || 0) + (s.waiting || 0)) +
+                      "</small></div><time>" +
+                      dt(t.created) +
+                      '</time><a class="btn" href="#history/' +
+                      t.id +
+                      '">查看记录</a></div>'
+                    );
+                  })
+                  .join("")
+              : '<div class="empty"><b>暂无手动任务</b><p>选择文件夹或单个文件创建任务，系统会分配任务 ID。</p></div>');
         } else if (page == "files") {
           html =
             head("文件管理", scan) +
@@ -1419,6 +1572,11 @@
               offset = 0;
               refresh();
             };
+          $("historyTask").onchange = (e) => {
+            historyTask = e.target.value;
+            offset = 0;
+            refresh();
+          };
         }
       }
       const sections = {
@@ -2357,6 +2515,99 @@
         },
         true,
       );
+      async function openPicker(mode) {
+        pickerMode = mode;
+        pickerPath = "";
+        pickerSelected = "";
+        $("pickerTitle").textContent = mode === "folder" ? "选择文件夹创建任务" : "选择单个文件创建任务";
+        $("pickerConfirm").textContent = mode === "folder" ? "选择当前文件夹" : "选择此文件";
+        $("pickerConfirm").disabled = mode === "file";
+        await renderPicker();
+        $("picker").showModal();
+      }
+      async function renderPicker() {
+        try {
+          const r = await request("browse?path=" + encodeURIComponent(pickerPath));
+          pickerPath = r.path;
+          $("pickerPath").textContent = "/media" + (r.path ? "/" + r.path : "");
+          const body =
+            r.folders
+              .map(
+                (d) =>
+                  `<div class="entry"><button type="button" data-dir="${esc(d.path)}">📁 ${esc(d.name)}</button></div>`,
+              )
+              .join("") +
+            (pickerMode === "file"
+              ? r.files
+                  .map(
+                    (f) =>
+                      `<div class="entry"><button type="button" class="${pickerSelected === f.path ? "on" : ""}" data-file="${esc(f.path)}">🎬 ${esc(f.name)} <small>${(f.size / 1048576).toFixed(2)} MiB</small></button></div>`,
+                  )
+                  .join("")
+              : "");
+          $("pickerList").innerHTML = body || '<div class="hint" style="padding:12px">此目录没有可选项</div>';
+          $("pickerConfirm").disabled = pickerMode === "file" && !pickerSelected;
+          for (const b of $("pickerList").querySelectorAll("[data-dir]"))
+            b.onclick = () => {
+              pickerPath = b.dataset.dir;
+              pickerSelected = "";
+              $("pickerConfirm").disabled = true;
+              renderPicker();
+            };
+          for (const b of $("pickerList").querySelectorAll("[data-file]"))
+            b.onclick = () => {
+              pickerSelected = b.dataset.file;
+              $("pickerConfirm").disabled = false;
+              renderPicker();
+            };
+        } catch (e) {
+          toast(e.message);
+        }
+      }
+      async function createTask() {
+        const chosen = pickerMode === "folder" ? pickerPath : pickerSelected;
+        if (pickerMode === "file" && !chosen) {
+          toast("请先选择一个视频文件");
+          return;
+        }
+        try {
+          const r = await request("action", { action: "task", path: "/media" + (chosen ? "/" + chosen : "") });
+          $("picker").close();
+          toast("已创建任务 #" + r.task);
+          await refresh();
+        } catch (e) {
+          toast(e.message);
+        }
+      }
+      async function showDetail(id) {
+        try {
+          const d = await request("detail?id=" + id);
+          const j = d.job;
+          $("detailBody").innerHTML =
+            '<div class="meta">#' +
+            j.id +
+            " · " +
+            labels[j.status] +
+            (j.task ? " · 任务 #" + j.task : " · 自动扫描") +
+            "<br>" +
+            esc(j.source) +
+            (j.result ? "<br>输出：" + esc(j.result) : "") +
+            (j.note ? "<br>说明：" + esc(j.note) : "") +
+            "<br>时间：" +
+            dt(j.changed) +
+            "</div><h3>刮削过程</h3><div class=\"trace\">" +
+            (d.logs.length
+              ? d.logs
+                  .map((l) => "<div><time>" + dt(l.at) + "</time><span>" + esc(l.message) + "</span></div>")
+                  .join("")
+              : '<div class="hint">暂无详细过程日志</div>') +
+            "</div>";
+          $("detail").showModal();
+        } catch (e) {
+          toast(e.message);
+        }
+      }
+      $("pickerConfirm").onclick = createTask;
       async function refresh() {
         const n = ++seq;
         try {
@@ -2364,7 +2615,8 @@
             "state?offset=" +
               offset +
               (page === "duplicates" ? "&duplicates" : "") +
-              (page === "history" && historyFilter ? "&status=" + historyFilter : ""),
+              (page === "history" && historyFilter ? "&status=" + historyFilter : "") +
+              (page === "history" && historyTask ? "&task=" + encodeURIComponent(historyTask) : ""),
           );
           if (page == "settings") result.options = await request("options");
           if (n == seq) {
@@ -2398,6 +2650,8 @@
         if (!Object.hasOwn(pages, page)) page = "home";
         offset = 0;
         historyFilter = "";
+        historyTask = page === "history" && /^\d+$/.test(tab || "") ? tab : "";
+        selectedJobs.clear();
         $("nav").innerHTML = Object.entries(pages)
           .map(
             ([k, v]) =>
@@ -2425,9 +2679,37 @@
         }
         if (!e.target.closest("aside,#menu"))
           document.body.classList.remove("open");
+        if (e.target.matches("input.pick")) {
+          const id = Number(e.target.dataset.id);
+          if (e.target.checked) selectedJobs.add(id);
+          else selectedJobs.delete(id);
+          const del = document.querySelector('[data-act="delete"]');
+          if (del) del.textContent = "删除选中" + (selectedJobs.size ? " (" + selectedJobs.size + ")" : "");
+          return;
+        }
         const a = e.target.closest("[data-act]")?.dataset.act;
         if (!a) return;
-        if (a == "pause") {
+        if (a == "pickerClose") $("picker").close();
+        else if (a == "pickerUp") {
+          pickerPath = pickerPath.split("/").slice(0, -1).join("/");
+          pickerSelected = "";
+          $("pickerConfirm").disabled = true;
+          renderPicker();
+        } else if (a == "detailClose") $("detail").close();
+        else if (a == "pickFolder") openPicker("folder");
+        else if (a == "pickFile") openPicker("file");
+        else if (a == "delete") {
+          if (!selectedJobs.size) {
+            toast("请先勾选要删除的记录");
+            return;
+          }
+          if (confirm("确定删除选中的 " + selectedJobs.size + " 条刮削记录？此操作不可恢复。")) {
+            const ids = [...selectedJobs];
+            selectedJobs.clear();
+            act({ action: "delete", ids }, "已删除 " + ids.length + " 条记录");
+          }
+        } else if (a.startsWith("detail")) showDetail(Number(a.slice(6)));
+        else if (a == "pause") {
           paused = !paused;
           render();
         } else if (a == "scan") act({ action: "scan" }, "已扫描目录");

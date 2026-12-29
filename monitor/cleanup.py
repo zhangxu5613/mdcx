@@ -12,19 +12,24 @@ else:
 
 def initialize(db):
     db.executescript("""
-    CREATE TABLE IF NOT EXISTS retries(job INTEGER PRIMARY KEY,source TEXT,result TEXT,note TEXT,at REAL);
+    CREATE TABLE IF NOT EXISTS retries(job INTEGER PRIMARY KEY,source TEXT,result TEXT,note TEXT,at REAL,task INTEGER);
     CREATE TRIGGER IF NOT EXISTS forget_retry AFTER DELETE ON jobs BEGIN
         DELETE FROM retries WHERE job=OLD.id;
     END;
-    CREATE VIEW IF NOT EXISTS job_history AS
-      SELECT id,source,status,changed,result,note FROM jobs
-      UNION ALL SELECT job,source,'resolved',at,result,note FROM retries WHERE at IS NOT NULL;
+    """)
+    if "task" not in {r[1] for r in db.execute("PRAGMA table_info(retries)")}:
+        db.execute("ALTER TABLE retries ADD COLUMN task INTEGER")
+    db.execute("DROP VIEW IF EXISTS job_history")
+    db.execute("""
+    CREATE VIEW job_history AS
+      SELECT id,source,status,changed,result,note,task FROM jobs
+      UNION ALL SELECT job,source,'resolved',at,result,note,task FROM retries WHERE at IS NOT NULL;
     """)
 
 
 def remember(db, job):
     db.execute(
-        """INSERT OR REPLACE INTO retries SELECT id,source,result,note,NULL
+        """INSERT OR REPLACE INTO retries SELECT id,source,result,note,NULL,task
                   FROM jobs WHERE id=? AND status='failed'""",
         (job,),
     )

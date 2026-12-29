@@ -348,6 +348,55 @@ class TestRouting(unittest.TestCase):
         self.assertEqual(len(page["jobs"]), 1)
         self.assertEqual(s.state(status="unknown")["filtered_total"], len(rows))
 
+    def test_browse(self):
+        root = s.browse("")
+        self.assertIn("in", [f["name"] for f in root["folders"]])
+        self.assertNotIn("A", [f["name"] for f in root["folders"]])
+        sub = s.browse("in/sub")
+        self.assertIn("TEST-123.mp4", [f["name"] for f in sub["files"]])
+        with self.assertRaises(ValueError):
+            s.browse("../..")
+
+    def test_create_task_list_detail_delete(self):
+        tid = s.create_task({"path": str(self.src.parent)})
+        st = s.state()
+        self.assertEqual(len(st["tasks"]), 1)
+        self.assertEqual(st["tasks"][0]["id"], tid)
+        self.assertEqual(st["tasks"][0]["kind"], "folder")
+        self.assertEqual(st["tasks"][0]["total"], 1)
+        self.assertEqual(len(st["jobs"]), 1)
+        job = st["jobs"][0]
+        self.assertEqual(job["task"], tid)
+        self.assertEqual(job["status"], "queued")
+        self.assertEqual(s.state(task=str(tid))["filtered_total"], 1)
+        self.assertEqual(s.state(task="999")["filtered_total"], 0)
+        self.assertEqual(s.state(status="queued", task=str(tid))["filtered_total"], 1)
+        d = s.detail(job["id"])
+        self.assertEqual(d["job"]["task"], tid)
+        self.assertTrue(any("手动任务" in l["message"] for l in d["logs"]))
+        s.process_one(lambda p: (True, "ok"))
+        d = s.detail(job["id"])
+        self.assertIn("任务开始", "\n".join(l["message"] for l in d["logs"]))
+        self.assertIn("刮削结束", "\n".join(l["message"] for l in d["logs"]))
+
+        tid2 = s.create_task({"path": str(self.src)})
+        self.assertEqual(tid2, tid + 1)
+        self.assertEqual(s.state()["tasks"][0]["kind"], "file")
+        self.assertEqual(s.state(task=str(tid2))["filtered_total"], 1)
+        other = self.src.with_name("TEST-456.mp4")
+        other.write_bytes(b"data2")
+        tid3 = s.create_task({"path": str(other)})
+        other_job = next(j for j in s.state()["jobs"] if j["source"] == str(other))
+        s.delete_records([job["id"]])
+        self.assertIsNone(s.detail(job["id"]))
+        self.assertEqual(s.state(task=str(tid2))["filtered_total"], 0)
+        self.assertEqual(s.state(task=str(tid3))["filtered_total"], 1)
+        self.assertIsNotNone(s.detail(other_job["id"]))
+        with self.assertRaises(ValueError):
+            s.create_task({"path": str(s.MEDIA / "A")})
+        with self.assertRaises(ValueError):
+            s.create_task({"path": str(s.MEDIA.parent)})
+
 
 if __name__ == "__main__":
     unittest.main()
