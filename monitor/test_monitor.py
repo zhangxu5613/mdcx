@@ -47,6 +47,117 @@ class TestRouting(unittest.TestCase):
             db.execute("UPDATE jobs SET changed=changed-6")
         s.scan()
 
+    def override(self, **fields):
+        import json
+
+        with s.database() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO overrides VALUES(1,?)", (json.dumps(fields),)
+            )
+
+    def test_template_subtitles(self):
+        self.override(
+            folder_template="{studio}/{number}", output_template="{number}-{year}"
+        )
+        subtitle = self.src.with_suffix(".zh.srt")
+        subtitle.write_text("sample")
+        self.ready()
+
+        def make(p):
+            p.with_suffix(".nfo").write_text(
+                "<movie><num>TEST-456</num><year>2026</year><studio>Sample</studio></movie>"
+            )
+            return True, "ok"
+
+        s.process_one(make)
+        file = self.good.parent.parent / "Sample/TEST-456/TEST-456-2026.mp4"
+        self.assertTrue(file.samefile(self.src))
+        self.assertTrue(file.with_suffix(".nfo").is_file())
+        self.assertTrue(subtitle.samefile(file.with_suffix(".zh.srt")))
+
+    def test_skip_disabled_nfo(self):
+        self.override(write_nfo=False)
+        self.ready()
+        s.process_one(lambda p: (True, "ok"))
+        self.assertTrue(self.good.samefile(self.src))
+        self.assertFalse(self.good.with_suffix(".nfo").exists())
+
+    def test_filters(self):
+        for cfg in [
+            dict(exclude=["test"]),
+            dict(blocked_dirs=["sub"]),
+            dict(recurse=False),
+            dict(min_mb=2),
+            dict(media_type=[".mkv"]),
+        ]:
+            self.override(**cfg)
+            self.ready()
+            self.assertEqual(s.state()["counts"], {})
+
+    def test_no_failed_link(self):
+        self.override(send_failed=False)
+        self.ready()
+        s.process_one(lambda p: (False, "failure"))
+        self.assertEqual(s.state()["counts"], {"failed": 1})
+        self.assertFalse(self.bad.exists())
+
+    def test_no_conflicting_watcher(self):
+        import json
+
+        cfg = s.MEDIA / "ng.json"
+        cfg.write_text(
+            json.dumps(
+                dict(
+                    common=dict(
+                        watcher_enabled=True,
+                        watch_dirs=[dict(path=str(self.src.parent))],
+                    )
+                )
+            )
+        )
+        with patch.object(s.opt, "NG_CONFIG", cfg):
+            self.ready()
+            self.assertFalse(s.process_one(success))
+            self.assertTrue(s.state()["ng_active"])
+        self.ready()
+        self.assertTrue(s.process_one(success))
+
+    def test_template_traversal(self):
+        for t in ["../x", "/foo", "{bad}", "{actor.__class__}"]:
+            with self.assertRaises(ValueError):
+                s.opt.render_name(t, {}, True)
+        rendered = s.opt.render_name("{source}", {"source": "a/b"})
+        self.assertEqual(str(rendered), "a_b")
+
+    def test_secret_fields_and_worker_merge(self):
+        base = {
+            "download_files": ["poster", "nfo"],
+            "translate_config": {"llm_key": "base"},
+            "emby_on": [],
+        }
+        options = {
+            "write_nfo": False,
+            "translate_config.llm_key": "new",
+            "download_files": ["thumb"],
+        }
+        merged = s.opt.merge(base, options)
+        self.assertEqual(merged["download_files"], ["thumb"])
+        self.assertEqual(merged["translate_config"]["llm_key"], "new")
+        self.assertEqual(base["translate_config"]["llm_key"], "base")
+        self.assertIn("translate_config.llm_key", s.opt.SECRETS)
+
+    def test_numbered_destination(self):
+        self.override(conflict="number")
+        self.good.parent.mkdir(parents=True)
+        self.good.write_bytes(b"occupied")
+        self.ready()
+        s.process_one(success)
+        extra = (
+            self.good.parent.with_name(self.good.parent.name + " (1)") / self.src.name
+        )
+        self.assertTrue(extra.samefile(self.src))
+        self.assertEqual(self.good.read_bytes(), b"occupied")
+
     def test_retry(self):
         self.ready()
         s.process_one(lambda p: (False, "failure"))

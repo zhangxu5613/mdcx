@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 
-def run(video, profile, scratch):
+def run(video, profile, scratch, overrides=None):
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from PyQt5.QtWidgets import QApplication
 
@@ -16,7 +16,9 @@ def run(video, profile, scratch):
 
     consts.MARK_FILE = scratch / "MDCx.config"
     consts.MARK_FILE.write_text(str(scratch / "config.json"))
-    cfg = json.loads(profile.read_text())
+    from options import merge
+
+    cfg = merge(json.loads(profile.read_text()), overrides or {})
     cfg.update(
         media_path=str(video.parent),
         main_mode=1,
@@ -40,7 +42,7 @@ def run(video, profile, scratch):
         if s
         not in ("timed_scrape", "auto_start", "auto_exit", "rest_scrape", "remain_task")
     ]
-    if "nfo" not in cfg["download_files"]:
+    if (overrides or {}).get("write_nfo", True) and "nfo" not in cfg["download_files"]:
         cfg["download_files"].append("nfo")
     (scratch / "config.json").write_text(json.dumps(cfg))
     from mdcx.core.scraper import (
@@ -63,4 +65,11 @@ def run(video, profile, scratch):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        sys.exit(run(Path(sys.argv[1]), Path(sys.argv[2]), Path(tmp)))
+        sys.exit(
+            run(
+                Path(sys.argv[1]),
+                Path(sys.argv[2]),
+                Path(tmp),
+                json.loads(sys.stdin.read() or "{}"),
+            )
+        )

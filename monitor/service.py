@@ -1,5 +1,11 @@
 """MDCx watch service. Nginx authenticates requests on a private Unix socket."""
 
+import xml.etree.ElementTree as ET
+
+if __package__:
+    from . import options as opt
+else:
+    import options as opt
 import contextlib
 import http.server
 import json
@@ -44,6 +50,7 @@ def database():
 def initialize():
     with database() as db:
         db.executescript("""
+        CREATE TABLE IF NOT EXISTS overrides(id INTEGER PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, source TEXT, signature TEXT,
         config TEXT, status TEXT, changed REAL, result TEXT DEFAULT '', note TEXT DEFAULT '',
@@ -55,6 +62,21 @@ def initialize():
         db.execute(
             "UPDATE jobs SET status='waiting',changed=? WHERE status IN ('running','queued')",
             (time.time(),),
+        )
+
+
+def overrides(db):
+    row = db.execute("SELECT value FROM overrides WHERE id=1").fetchone()
+    return json.loads(row[0]) if row else {}
+
+
+def engine_options():
+    with database() as db:
+        return dict(
+            fields=opt.FIELDS,
+            values=opt.public(json.loads(profile().read_text()), overrides(db)),
+            customized=list(overrides(db)),
+            vars=opt.VARS,
         )
 
 
@@ -115,14 +137,25 @@ def scan(manual=False):
     global last_scan, warning, scanning
     with lock, database() as db:
         cfg = config(db)
+        if opt.ng_status(cfg["source"]):
+            scanning = False
+            warning = "此目录由 MDC-NG 监控，MDCx 已暂停。请在增强引擎中查看记录。"
+            if manual:
+                raise ValueError(warning)
+            return
+        warning = ""
         if not cfg["enabled"] and not manual and not scanning:
             return
         if manual:
             scanning = True
             log(db, "手动扫描已启动")
         source, _, _ = paths(cfg)
+        options = {**opt.CUSTOM, **overrides(db)}
         extensions = {
-            ext.lower() for ext in json.loads(profile().read_text())["media_type"]
+            ext.lower()
+            for ext in options.get(
+                "media_type", json.loads(profile().read_text())["media_type"]
+            )
         } - {".strm"}
         now = time.time()
         k = key(cfg)
@@ -135,7 +168,9 @@ def scan(manual=False):
             dirs[:] = [
                 d
                 for d in dirs
-                if not d.startswith(".")
+                if options["recurse"]
+                and d not in options["blocked_dirs"]
+                and not d.startswith(".")
                 and not d.endswith((".part", ".tmp", ".downloading"))
             ]
             for name in files:
@@ -143,11 +178,19 @@ def scan(manual=False):
                 if (
                     name.startswith(".")
                     or p.suffix.lower() not in extensions
+                    or any(
+                        word.casefold() in name.casefold()
+                        for word in options["exclude"]
+                    )
                     or p.is_symlink()
                 ):
                     continue
                 try:
-                    if not p.is_file() or p.stat().st_size == 0 or p.resolve() != p:
+                    if (
+                        not p.is_file()
+                        or p.stat().st_size < max(1, options["min_mb"] * 1048576)
+                        or p.resolve() != p
+                    ):
                         continue
                     sig = signature(p)
                 except FileNotFoundError:
@@ -175,17 +218,21 @@ def scan(manual=False):
         warning = ""
 
 
-def scrape(p):
+def scrape(p, options=None):
+    options = options or {}
     try:
         process = subprocess.run(
             [sys.executable, str(BASE / "worker.py"), str(p), str(profile())],
             stdout=subprocess.DEVNULL,
             check=False,
             stderr=subprocess.STDOUT,
-            timeout=900,
+            timeout=options.get("deadline", 900),
+            input=json.dumps(options).encode(),
         )
     except subprocess.TimeoutExpired:
         return False, "刮削超时"
+    if process.returncode == 0 and not options.get("write_nfo", True):
+        return True, "刮削完成"
     if process.returncode == 0 and any(p.parent.glob("*.nfo")):
         return True, "已生成 NFO"
     if process.returncode == 2:
@@ -217,6 +264,7 @@ def place(row, cfg, runner=scrape):
             raise ValueError("目标目录越界或存在软链接")
         return d / src.name
 
+    options = {**opt.CUSTOM, **cfg.get("options", {})}
     good, bad = destination(a), destination(b)
 
     def same(p):
@@ -228,7 +276,11 @@ def place(row, cfg, runner=scrape):
             with contextlib.suppress(OSError):
                 bad.parent.rmdir()
 
-    if same(good) and any(good.parent.glob("*.nfo")):
+    if (
+        options["folder_template"] == options["output_template"] == "{source}"
+        and same(good)
+        and any(good.parent.glob("*.nfo"))
+    ):
         clear_failed()
         return "success", str(good), "目标已存在，已核对硬链接"
     staging = MEDIA / ".mdcx-tmp"
@@ -238,20 +290,71 @@ def place(row, cfg, runner=scrape):
     with tempfile.TemporaryDirectory(dir=staging) as work:
         staged = Path(work) / src.name
         os.link(src, staged, follow_symlinks=False)
-        ok, note = runner(staged)
+        ok, note = runner(staged, options) if runner is scrape else runner(staged)
         check()
         dest = good if ok else bad
         if ok:
-            if not any(Path(work).glob("*.nfo")):
+            if options.get("write_nfo", True) and not any(Path(work).glob("*.nfo")):
                 raise ValueError("刮削缺少 NFO")
             if not same(staged):
                 raise ValueError("临时硬链接异常")
+            values = {"source": src.stem}
+            if any(
+                "{" in options[k].replace("{source}", "")
+                for k in ("folder_template", "output_template")
+            ):
+                meta = ET.parse(next(Path(work).glob("*.nfo"))).getroot()
+                for k in ("title", "year", "studio", "director"):
+                    values[k] = meta.findtext(k)
+                values.update(
+                    number=meta.findtext("num") or meta.findtext("id") or src.stem,
+                    actor=meta.findtext("actor/name"),
+                    series=meta.findtext("set/name") or meta.findtext("set"),
+                )
+                values = {k: v or "未知" for k, v in values.items()}
+            folder = opt.render_name(options["folder_template"], values, True)
+            stem = str(opt.render_name(options["output_template"], values))
+            dest = a / relative.parent / folder / (stem + src.suffix)
+            if dest.resolve() != dest or not dest.is_relative_to(a):
+                raise ValueError("目标路径异常")
+            if options["conflict"] == "number" and dest.parent.exists():
+                for i in range(1, 10000):
+                    alt = dest.parent.with_name(dest.parent.name + f" ({i})")
+                    if not alt.exists() and not alt.is_symlink():
+                        dest = alt / dest.name
+                        break
+            if stem != src.stem:
+                for f in list(Path(work).iterdir()):
+                    if f.is_file() and (
+                        f.name.startswith(src.stem + ".")
+                        or f.name.startswith(src.stem + "-")
+                    ):
+                        renamed = f.with_name(stem + f.name[len(src.stem) :])
+                        if renamed.exists():
+                            raise ValueError("附属文件重名")
+                        f.rename(renamed)
+            if options["keep_subs"]:
+                for sub in src.parent.iterdir():
+                    if (
+                        sub.name.startswith(src.stem + ".")
+                        and sub.suffix.lower()
+                        in {".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx"}
+                        and not sub.is_symlink()
+                        and sub.is_file()
+                    ):
+                        new = Path(work) / (stem + sub.name[len(src.stem) :])
+                        if not new.exists():
+                            os.link(sub, new, follow_symlinks=False)
+            if not same(Path(work) / dest.name):
+                raise ValueError("输出文件校验失败")
             dest.parent.parent.mkdir(parents=True, exist_ok=True)
             if dest.parent.exists():
                 raise FileExistsError("成功目录已占用，未覆盖")
             Path(work).rename(dest.parent)
             clear_failed()
         else:
+            if not options["send_failed"]:
+                return "failed", "", note
             dest.parent.mkdir(parents=True, exist_ok=True)
             if not same(dest):
                 os.link(src, dest, follow_symlinks=False)
@@ -263,6 +366,9 @@ def place(row, cfg, runner=scrape):
 def process_one(runner=scrape):
     with lock, database() as db:
         cfg = config(db)
+        cfg["options"] = overrides(db)
+        if opt.ng_status(cfg["source"]):
+            return False
         if not cfg["enabled"] and not scanning:
             return False
         row = db.execute(
@@ -299,7 +405,9 @@ def loop(work):
             warning = str(e)[:250]
             print(warning)
         if work == scan:
-            wake.wait(4)
+            with database() as db:
+                interval = overrides(db).get("interval", 4)
+            wake.wait(interval)
             wake.clear()
         else:
             time.sleep(1)
@@ -326,6 +434,16 @@ def change(data):
                 and db.execute("SELECT 1 FROM jobs WHERE status='running'").fetchone()
             ):
                 raise ValueError("请等待当前任务结束再更换路径")
+            if "options" in data:
+                prev = overrides(db)
+                for name in data.get("reset", []):
+                    prev.pop(name, None)
+                opts = opt.validate(
+                    data["options"], prev, json.loads(profile().read_text())
+                )
+                db.execute(
+                    "INSERT OR REPLACE INTO overrides VALUES(1,?)", (json.dumps(opts),)
+                )
             paths(new)
             db.execute("UPDATE settings SET value=?", (json.dumps(new),))
             if key(cfg) != key(new):
@@ -371,7 +489,11 @@ def state(offset=0):
             (time.time() - 604800,),
         ).fetchone()[0]
         return dict(
+            version=os.getenv("MONITOR_REVISION", "MDCx")[:12],
             cfg=config(db),
+            interval=overrides(db).get("interval", 4),
+            refresh=overrides(db).get("refresh_seconds", 6),
+            ng_active=opt.ng_status(config(db)["source"]),
             jobs=jobs,
             active=active,
             counts=counts,
@@ -402,6 +524,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             self.reply((BASE / "index.html").read_bytes())
+        elif self.path == "/options":
+            try:
+                self.reply(engine_options())
+            except Exception:
+                self.reply({"error": "配置加载失败，请检查当前的桌面 JSON 配置"}, 400)
         elif self.path == "/health":
             self.reply({"ok": True})
         elif re.fullmatch(r"/state(?:\?offset=\d{1,7})?", self.path):
@@ -414,7 +541,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply({}, 403)
         try:
             size = int(self.headers["Content-Length"])
-            if not 0 < size < 8192:
+            if not 0 < size < 65536:
                 raise ValueError("请求长度错误")
             change(json.loads(self.rfile.read(size)))
             self.reply({"ok": True})

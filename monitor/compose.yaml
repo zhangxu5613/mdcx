@@ -1,9 +1,11 @@
 services:
   monitor:
-    image: mdcx-new:4bea3e3
+    image: zhangxu5613/mdcx:c983190
     container_name: mdcx-monitor
     restart: unless-stopped
     init: true
+    environment:
+      MONITOR_REVISION: ${MONITOR_REVISION:-MDCx}
     command: ["sh", "/app/monitor/launch.sh"]
     user: "1000:1001"
     read_only: true
@@ -15,6 +17,7 @@ services:
     volumes:
       - ./:/app/monitor:ro
       - ../config:/profile:ro
+      - ../ng-settings/config:/ng-config:ro
       - ../media:/media
       - ../monitor-data:/state
       - /var/run-mdcx:/socket

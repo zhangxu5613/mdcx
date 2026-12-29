@@ -470,6 +470,272 @@
         }
       }
     </style>
+    <style>
+      .settingsHead {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding-bottom: 20px;
+        border-bottom: 1px solid var(--line);
+      }
+      .engines {
+        padding: 3px;
+        background: var(--shade);
+        border-radius: 9px;
+        display: flex;
+        gap: 3px;
+      }
+      .engines a {
+        min-height: 31px;
+        padding: 5px 11px;
+        border-radius: 7px;
+        font-size: 13px;
+        color: var(--sub);
+      }
+      .engines .here {
+        background: var(--paper);
+        box-shadow: 0 1px 4px #0001;
+        color: var(--fg);
+      }
+      .settingsGrid {
+        display: grid;
+        grid-template-columns: 172px minmax(0, 1fr);
+        gap: 32px;
+        padding-top: 23px;
+      }
+      .sections {
+        position: sticky;
+        top: 14px;
+        align-self: start;
+        display: grid;
+        gap: 3px;
+      }
+      .sections button {
+        border: 0;
+        box-shadow: none;
+        justify-content: start;
+        color: var(--sub);
+        font-weight: 500;
+        padding: 9px 12px;
+        font-size: 14px;
+      }
+      .sections .picked {
+        background: var(--shade);
+        color: var(--fg);
+        font-weight: 600;
+      }
+      #cfg {
+        max-width: none;
+        min-width: 0;
+      }
+      .group[hidden] {
+        display: none !important;
+      }
+      .group h2 {
+        font-size: 16px;
+      }
+      .group > .hint {
+        margin: 7px 0 20px;
+      }
+      .field {
+        border-top: 1px solid var(--line);
+        display: grid;
+        grid-template-columns: minmax(125px, 0.9fr) minmax(180px, 1.2fr);
+        align-items: center;
+        gap: 18px;
+        padding: 18px 0;
+      }
+      .field .caption {
+        font-size: 14px;
+        font-weight: 550;
+        display: block;
+        margin: 0;
+      }
+      .field small {
+        display: block;
+        margin-top: 5px;
+        line-height: 1.65;
+      }
+      .field .control {
+        min-width: 0;
+      }
+      .field select,
+      .field textarea {
+        border-radius: 7px;
+        padding: 9px 10px;
+        background: var(--paper);
+        color: inherit;
+        width: 100%;
+        font: inherit;
+        font-size: 13px;
+        border: 1px solid var(--line);
+      }
+      .field textarea {
+        resize: vertical;
+        min-height: 75px;
+      }
+      .field .pill {
+        border-radius: 50px;
+        appearance: none;
+        position: relative;
+        display: block;
+        margin-left: auto;
+        width: 36px;
+        height: 21px;
+        background: var(--line);
+        cursor: pointer;
+        border: 0;
+      }
+      .field .pill:checked {
+        background: var(--fg);
+      }
+      .pill:after {
+        content: "";
+        background: var(--paper);
+        border-radius: 50%;
+        width: 15px;
+        height: 15px;
+        position: absolute;
+        left: 3px;
+        top: 3px;
+        transition: transform 0.15s;
+        box-shadow: 0 1px 3px #0002;
+      }
+      .pill:checked:after {
+        transform: translateX(15px);
+      }
+      .field.grouped {
+        display: block;
+      }
+      .checks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .checks label {
+        display: flex;
+        align-items: center;
+        padding: 7px 10px;
+        margin: 0;
+        font-size: 13px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        cursor: pointer;
+        font-weight: 450;
+      }
+      .checks label:has(input:checked) {
+        background: var(--bg);
+        border-color: var(--sub);
+      }
+      .checks label input {
+        width: 14px;
+        height: 14px;
+        margin: 0 7px 0 0;
+        flex: none;
+      }
+      .settingsSave {
+        position: sticky;
+        bottom: 0;
+        z-index: 2;
+        padding: 13px 0 15px;
+        background: var(--paper);
+        border-top: 1px solid var(--line);
+        margin-top: 16px;
+      }
+      .settingsSave small {
+        flex: 1;
+      }
+      .settingsSave .primary:disabled {
+        opacity: 0.48;
+        cursor: default;
+      }
+      #examples {
+        padding: 14px;
+        background: var(--bg);
+        border-radius: 8px;
+        font: 13px/1.8 monospace;
+        overflow-wrap: anywhere;
+      }
+      #advancedFrame {
+        margin: 0;
+        height: calc(100dvh - 180px);
+        min-height: 510px;
+        display: block;
+        width: 100%;
+        border-radius: 0;
+      }
+      .engineText {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 12px 0;
+        color: var(--sub);
+        font-size: 13px;
+      }
+      .priority {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin: 7px 0;
+      }
+      .priority button {
+        min-height: 28px;
+        padding: 3px 7px;
+      }
+      .priority span {
+        flex: 1;
+      }
+      @media (max-width: 1080px) {
+        .settingsGrid {
+          grid-template-columns: 140px minmax(0, 1fr);
+          gap: 20px;
+        }
+        .field {
+          grid-template-columns: 1fr;
+          gap: 9px;
+        }
+        .field.toggle {
+          grid-template-columns: 1fr auto;
+        }
+      }
+      @media (max-width: 850px) {
+        .settingsGrid {
+          display: block;
+          padding-top: 0;
+        }
+        .sections {
+          display: flex;
+          overflow: auto;
+          background: var(--paper);
+          top: 0;
+          z-index: 1;
+          padding: 11px 0;
+          margin-bottom: 10px;
+          border-bottom: 1px solid var(--line);
+        }
+        .sections button {
+          min-height: 30px;
+          font-size: 13px;
+        }
+        .settingsSave {
+          padding-bottom: calc(10px + env(safe-area-inset-bottom));
+        }
+        .settingsHead {
+          padding-bottom: 12px;
+        }
+        .engineText {
+          font-size: 12px;
+        }
+        #advancedFrame {
+          height: calc(100dvh - 220px);
+        }
+      }
+    </style>
   </head>
   <body>
     <aside>
@@ -489,7 +755,7 @@
       <div class="bottom">
         <button id="theme"></button>
         <footer class="row">
-          <span>4bea3e3</span><a href="#desktop">原版桌面 ↗</a>
+          <span id="revision">MDCx</span><a href="#desktop">原版桌面 ↗</a>
         </footer>
       </div>
     </aside>
@@ -694,9 +960,11 @@
           total = Object.values(c).reduce((a, b) => a + b, 0),
           busy = c.running || 0;
         const scan = btn("scan", icon("refresh") + "扫描目录", "primary");
-        const alert = data.warning
-          ? '<div class="note error">' + esc(data.warning) + "</div>"
-          : "";
+        const alert = data.ng_active
+          ? '<div class="note success">当前目录由增强引擎处理　<a href="plus/" target="_blank">查看增强任务与记录 ↗</a></div>'
+          : data.warning
+            ? '<div class="note error">' + esc(data.warning) + "</div>"
+            : "";
         if (page == "home") {
           const h = new Date().getHours();
           html =
@@ -718,7 +986,9 @@
             section(
               "运行状态",
               "<small>" +
-                (paused ? "已暂停页面刷新" : "自动刷新 · 每 6 秒") +
+                (paused
+                  ? "已暂停页面刷新"
+                  : "自动刷新 · 每 " + data.refresh + " 秒") +
                 "</small>",
             ) +
             '<div class="stats">' +
@@ -736,10 +1006,22 @@
             ) +
             tile(
               "目录监控",
-              data.warning ? "异常" : f.enabled ? "运行中" : "已暂停",
-              data.manual ? "手动扫描中" : f.enabled ? "每 4 秒检查" : "",
+              data.ng_active
+                ? "增强引擎"
+                : data.warning
+                  ? "异常"
+                  : f.enabled
+                    ? "运行中"
+                    : "已暂停",
+              data.ng_active
+                ? "经典监控暂停"
+                : data.manual
+                  ? "手动扫描中"
+                  : f.enabled
+                    ? "每 " + data.interval + " 秒检查"
+                    : "",
               '<span class="sub truncate">' + esc(f.source) + "</span>",
-              '<a class="sub" href="#settings">配置 →</a>',
+              '<a class="sub" href="#settings/watch-dir">配置 →</a>',
             ) +
             tile(
               "入库记录",
@@ -778,7 +1060,10 @@
           html =
             head("手动任务", scan) +
             alert +
-            section("扫描当前监控目录", '<a href="#settings">修改目录 →</a>') +
+            section(
+              "扫描当前监控目录",
+              '<a href="#settings/watch-dir">修改目录 →</a>',
+            ) +
             "<p>" +
             esc(f.source) +
             '</p><p class="hint">递归检查新增或已变更的视频，已完成的任务会跳过。文件稳定 ' +
@@ -827,42 +1112,9 @@
               )
               .join("") || '<div class="empty">暂无日志</div>');
         } else if (page == "settings") {
-          html =
-            head("设置") +
-            alert +
-            section("目录监控") +
-            '<form id="cfg"><label><input type="checkbox" name="enabled" ' +
-            (f.enabled ? "checked" : "") +
-            '>启用自动监控</label><p class="hint">每 4 秒递归检查文件。暂停监控时，正在运行的任务会继续完成。</p>' +
-            ["source", "success", "failure", "stable"]
-              .map(
-                (k, i) =>
-                  '<label for="' +
-                  k +
-                  '">' +
-                  [
-                    "监控目录",
-                    "成功目录 A",
-                    "失败目录 B",
-                    "文件稳定时间（秒）",
-                  ][i] +
-                  '</label><input required id="' +
-                  k +
-                  '" name="' +
-                  k +
-                  '" ' +
-                  (i == 3 ? 'type="number" min="5" max="3600"' : "") +
-                  ' value="' +
-                  esc(f[k]) +
-                  '">',
-              )
-              .join("") +
-            '<p class="hint">三个目录必须位于 /media 内同一文件系统，互不嵌套。仅创建硬链接，保留源文件。重试成功会移除本服务创建的失败链接。</p><button class="primary">保存设置</button></form>' +
-            section(
-              "刮削源与附属资源",
-              '<a href="#desktop">打开原版桌面 →</a>',
-            ) +
-            '<p class="hint">从原版桌面保存站点、翻译、图片与 NFO 设置。自动任务使用独立的目录和硬链接规则。</p>';
+          html = classic(data.options, f);
+        } else if (page == "advanced") {
+          html = enhanced();
         } else {
           html =
             head(
@@ -871,29 +1123,464 @@
             ) + '<iframe title="MDCx 桌面" src="vnc.html"></iframe>';
         }
         $("view").innerHTML = html;
-        if ($("cfg"))
-          $("cfg").onsubmit = (e) => {
-            e.preventDefault();
-            const f = new FormData(e.target);
-            act(
-              {
-                action: "save",
-                source: f.get("source").trim(),
-                success: f.get("success").trim(),
-                failure: f.get("failure").trim(),
-                stable: Number(f.get("stable")),
-                enabled: f.has("enabled"),
-              },
-              "设置已保存",
-            );
-          };
+        if (page == "settings") wireSettings(data.options);
+        if (page == "advanced") fitAdvanced();
       }
+      const sections = {
+        common: [
+          "通用设置",
+          "管理硬链接输出和文件过滤。源视频始终保留，所有路径均为容器路径。",
+        ],
+        "watch-dir": [
+          "监控目录",
+          "定期扫描新增或已修改文件。启用增强引擎的重叠监控后，本引擎会暂停接收该目录的任务。",
+        ],
+        download: [
+          "下载选项",
+          "选择刮削成功后写到视频旁的附属资源。实际下载内容取决于站点。",
+        ],
+        naming: [
+          "文件命名",
+          "使用元数据为 A 目录中的硬链接命名。失败归档保留原名。",
+        ],
+        watermark: ["封面水印", "选择需要添加标识的图片和角标位置。"],
+        network: [
+          "网络代理",
+          "只影响新启动的 MDCx 自动任务。密码与 Cookie 保存后不会回显。",
+        ],
+        metadata: [
+          "元数据与翻译",
+          "选择字段语言、翻译顺序和接口。翻译服务需要相应凭据。",
+        ],
+        nfo: [
+          "NFO 格式",
+          "选择写入 XML 的标签与字段。关闭 NFO 时请使用源文件名模板。",
+        ],
+        actress: [
+          "演员与媒体库",
+          "设置演员图片与媒体服务器连接。请先填写服务器地址与密钥。",
+        ],
+        wash: [
+          "洗版规则",
+          "由增强引擎提供模拟演练、自动替换、画质偏好及回收站策略。",
+        ],
+        system: [
+          "系统与外观",
+          "经典引擎按文件顺序处理任务。增强引擎可以配置并发、AI 接口和缓存。",
+        ],
+        webhook: [
+          "通知回调",
+          "使用增强引擎的 Webhook、Telegram 和媒体库事件接收功能。",
+        ],
+      };
+      let settingsDirty = false,
+        currentTab = "common";
+      function settingsHead(plus) {
+        return (
+          '<div class="settingsHead"><h1>系统设置</h1><div class="engines"><a class="' +
+          (!plus ? "here" : "") +
+          '" href="#settings">MDCx 经典</a><a class="' +
+          (plus ? "here" : "") +
+          '" href="#advanced">MDC-NG 增强</a></div></div>'
+        );
+      }
+      function enhanced() {
+        const key = location.hash.split("/")[1] || "common";
+        const start = Object.hasOwn(sections, key) ? key : "common";
+        return (
+          settingsHead(true) +
+          '<div class="engineText"><span>仅作用于增强任务。启用相同目录监控后，经典引擎将让出该目录。</span><a href="plus/" target="_blank" rel="noopener">增强任务与记录 ↗</a></div><iframe id="advancedFrame" title="MDC-NG 增强设置" src="plus/settings/' +
+          start +
+          '"></iframe>'
+        );
+      }
+      function fitAdvanced() {
+        const frame = $("advancedFrame");
+        if (!frame) return;
+        frame.onload = () => {
+          const doc = frame.contentDocument;
+          if (!doc) return;
+          const style = doc.createElement("style");
+          style.textContent =
+            "body:has(main) #root div:has(> main)>:is(div.fixed,header.sticky,nav.fixed){display:none!important}body #root main{padding:0!important}body #root main>div{box-shadow:none!important;border:none!important;border-radius:0!important;padding:0!important}body #root main .app-content-shell>.space-y-6>.space-y-4:first-child:has(>h1){display:none!important}body #root main form>div.sticky{bottom:0!important}body #root main .app-content-shell{padding:0!important}";
+          doc.head.append(style);
+        };
+      }
+      function line(k, title, hint, input, cls = "") {
+        return (
+          '<div class="field ' +
+          cls +
+          '"><div><label class="caption" for="' +
+          k +
+          '">' +
+          esc(title) +
+          "</label>" +
+          (hint ? "<small>" + esc(hint) + "</small>" : "") +
+          '</div><div class="control">' +
+          input +
+          "</div></div>"
+        );
+      }
+      function classic(o, f) {
+        const values = o.values;
+        const pane = Object.fromEntries(
+          Object.keys(sections).map((t) => [t, ""]),
+        );
+        for (const [k, label, hint] of [
+          ["success", "成功目录 A", "硬链接、NFO 和下载的图片存放在这里。"],
+          [
+            "failure",
+            "失败目录 B",
+            "重试成功后只移除本服务创建的对应失败链接。",
+          ],
+          ["source", "监控目录", "必须是 /media 下已有的独立目录。"],
+          [
+            "stable",
+            "文件稳定时间（秒）",
+            "文件大小和修改时间在此期间不变才会入队。",
+          ],
+        ]) {
+          pane[k == "source" || k == "stable" ? "watch-dir" : "common"] += line(
+            k,
+            label,
+            hint,
+            '<input required id="' +
+              k +
+              '" value="' +
+              esc(f[k]) +
+              '" ' +
+              (k == "stable" ? 'type="number" min="5" max="3600"' : "") +
+              ">",
+          );
+        }
+        pane["watch-dir"] =
+          line(
+            "enabled",
+            "启用目录监控",
+            "关闭时仍可手动扫描。",
+            '<input type="checkbox" class="pill" id="enabled" ' +
+              (f.enabled ? "checked" : "") +
+              ">",
+            "toggle",
+          ) + pane["watch-dir"];
+        for (const field of o.fields) {
+          const { tab, key: k, label, kind, values: opts, help } = field;
+          const v = values[k],
+            id = "opt-" + k;
+          let ctrl,
+            cls = "",
+            hint = help;
+          if (kind == "check" || kind == "flag") {
+            ctrl =
+              '<input class="pill" id="' +
+              id +
+              '" type="checkbox" ' +
+              (v ? "checked" : "") +
+              ">";
+            cls = "toggle";
+          } else if (kind == "multi") {
+            cls = "grouped";
+            ctrl =
+              '<div class="checks" id="' +
+              id +
+              '">' +
+              Object.entries(opts)
+                .map(
+                  ([key, title]) =>
+                    '<label><input type="checkbox" value="' +
+                    esc(key) +
+                    '" ' +
+                    (v.includes(key) ? "checked" : "") +
+                    ">" +
+                    esc(title) +
+                    "</label>",
+                )
+                .join("") +
+              "</div>";
+          } else if (kind == "select")
+            ctrl =
+              '<select id="' +
+              id +
+              '">' +
+              Object.entries(opts)
+                .map(
+                  ([key, title]) =>
+                    '<option value="' +
+                    esc(key) +
+                    '" ' +
+                    (key === v ? "selected" : "") +
+                    ">" +
+                    esc(title) +
+                    "</option>",
+                )
+                .join("") +
+              "</select>";
+          else if (kind == "order") {
+            ctrl =
+              '<div id="' +
+              id +
+              '">' +
+              [...new Set([...v, ...Object.keys(opts)])]
+                .map(
+                  (key) =>
+                    '<div class="priority"><input aria-label="' +
+                    esc(opts[key]) +
+                    '" type="checkbox" value="' +
+                    esc(key) +
+                    '" ' +
+                    (v.includes(key) ? "checked" : "") +
+                    "><span>" +
+                    esc(opts[key]) +
+                    '</span><button type="button" aria-label="上移" data-dir="up">↑</button><button type="button" aria-label="下移" data-dir="down">↓</button></div>',
+                )
+                .join("") +
+              "</div>";
+          } else if (kind == "list" || k.endsWith("prompt"))
+            ctrl =
+              '<textarea id="' +
+              id +
+              '">' +
+              esc(kind == "list" ? v.join(", ") : v) +
+              "</textarea>";
+          else if (kind == "secret")
+            ctrl =
+              '<input type="password" autocomplete="new-password" id="' +
+              id +
+              '" placeholder="' +
+              (v ? "已配置 · 留空保留" : "未配置") +
+              '">' +
+              (o.customized.includes(k)
+                ? '<label class="hint"><input type="checkbox" id="reset-' +
+                  k +
+                  '">恢复桌面配置</label>'
+                : "");
+          else
+            ctrl =
+              '<input id="' +
+              id +
+              '" value="' +
+              esc(v) +
+              '" ' +
+              (kind == "number"
+                ? 'type="number" required min="' +
+                  opts[0] +
+                  '" max="' +
+                  opts[1] +
+                  '"'
+                : kind == "template"
+                  ? "required"
+                  : "") +
+              ">";
+          pane[tab] += line(id, label, hint, ctrl, cls);
+        }
+        pane.naming +=
+          '<p class="hint">可用变量　' +
+          o.vars.map((v) => "{" + v + "}").join("　") +
+          '</p><div id="examples"></div>';
+        const tablist = Object.entries(sections)
+          .map(
+            ([k, [label]]) =>
+              '<button type="button" data-tab="' +
+              k +
+              '">' +
+              label +
+              (["wash", "webhook"].includes(k) ? " ↗" : "") +
+              "</button>",
+          )
+          .join("");
+        return (
+          settingsHead(false) +
+          (data.ng_active
+            ? '<div class="note success">该目录由增强引擎监控，请切换至 MDC-NG 增强修改当前任务设置。</div>'
+            : "") +
+          '<div class="settingsGrid"><div class="sections">' +
+          tablist +
+          '</div><form id="cfg" novalidate>' +
+          Object.entries(sections)
+            .map(
+              ([k, [title, help]]) =>
+                '<section class="group" hidden id="panel-' +
+                k +
+                '"><h2>' +
+                title +
+                '</h2><p class="hint">' +
+                help +
+                "</p>" +
+                pane[k] +
+                '<div class="engineText"><a href="#advanced/' +
+                k +
+                '">增强引擎 · ' +
+                title +
+                " →</a></div></section>",
+            )
+            .join("") +
+          '<div class="settingsSave row"><small id="saved">已与服务端配置同步</small><button type="button" id="revert">撤销改动</button><button id="saveSettings" class="primary">保存修改</button></div></form></div>'
+        );
+      }
+      function wireSettings(o) {
+        const form = $("cfg");
+        settingsDirty = false;
+        function show(tab) {
+          currentTab = tab;
+          document
+            .querySelectorAll("[data-tab]")
+            .forEach((b) =>
+              b.classList.toggle("picked", b.dataset.tab === tab),
+            );
+          form
+            .querySelectorAll(".group")
+            .forEach((g) => (g.hidden = g.id !== "panel-" + tab));
+        }
+        show(currentTab);
+        document.querySelectorAll("[data-tab]").forEach(
+          (b) =>
+            (b.onclick = () => {
+              if (["wash", "webhook"].includes(b.dataset.tab)) {
+                if (
+                  !settingsDirty ||
+                  confirm("打开增强引擎将放弃未保存的改动，确定继续吗？")
+                )
+                  location.hash = "advanced/" + b.dataset.tab;
+                return;
+              }
+              show(b.dataset.tab);
+              window.scrollTo(0, 0);
+            }),
+        );
+        function preview() {
+          const sample = {
+            source: "TEST-123",
+            number: "TEST-123",
+            title: "示例影片",
+            year: "2026",
+            actor: "演员",
+            studio: "片商",
+            series: "系列",
+            director: "导演",
+          };
+          const fmt = (k) =>
+            $("opt-" + k).value.replace(
+              /\{(\w+)\}/g,
+              (_, v) => sample[v] || "未知",
+            );
+          $("examples").textContent =
+            "预览　" +
+            $("success").value +
+            "/" +
+            fmt("folder_template") +
+            "/" +
+            fmt("output_template") +
+            ".mp4";
+        }
+        preview();
+        const dirty = () => {
+          settingsDirty = true;
+          $("saved").textContent = "有尚未保存的改动";
+          preview();
+        };
+        form.oninput = dirty;
+        form.querySelectorAll("[data-dir]").forEach(
+          (b) =>
+            (b.onclick = () => {
+              const r = b.parentElement;
+              if (b.dataset.dir == "up") r.previousElementSibling?.before(r);
+              else r.nextElementSibling?.after(r);
+              dirty();
+            }),
+        );
+        $("revert").onclick = () => {
+          settingsDirty = false;
+          refresh();
+        };
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          const invalid = form.querySelector(":invalid");
+          if (invalid) {
+            show(invalid.closest(".group").id.slice(6));
+            invalid.reportValidity();
+            return;
+          }
+          const options = {},
+            reset = [];
+          for (const { key: k, kind } of o.fields) {
+            const el = $("opt-" + k);
+            let v = el.value;
+            if (kind == "secret") {
+              if ($("reset-" + k)?.checked) {
+                reset.push(k);
+                continue;
+              }
+              if (!v) continue;
+            }
+            if (kind == "check") v = el.checked;
+            if (kind == "flag") v = Number(el.checked);
+            if (kind == "number") v = Number(v);
+            if (kind == "multi" || kind == "order")
+              v = [...el.querySelectorAll(":checked")].map((x) => x.value);
+            if (
+              kind == "multi" &&
+              v.length === o.values[k].length &&
+              v.every((x) => o.values[k].includes(x))
+            )
+              continue;
+            if (kind == "list")
+              v = v
+                .split(/[,，\n]+/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+            if (JSON.stringify(v) !== JSON.stringify(o.values[k]))
+              options[k] = v;
+          }
+          $("saveSettings").disabled = true;
+          try {
+            await request("action", {
+              action: "save",
+              source: $("source").value.trim(),
+              success: $("success").value.trim(),
+              failure: $("failure").value.trim(),
+              enabled: $("enabled").checked,
+              stable: Number($("stable").value),
+              options,
+              reset,
+            });
+            settingsDirty = false;
+            toast("设置已保存");
+            await refresh();
+          } catch (err) {
+            toast(err.message);
+          } finally {
+            if ($("saveSettings")) $("saveSettings").disabled = false;
+          }
+        };
+      }
+      window.addEventListener("beforeunload", (e) => {
+        if (settingsDirty) {
+          e.preventDefault();
+          e.returnValue = "";
+        }
+      });
+      document.addEventListener(
+        "click",
+        (e) => {
+          if (
+            settingsDirty &&
+            e.target.closest("a") &&
+            !confirm("有未保存的改动，确定离开设置吗？")
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        },
+        true,
+      );
       async function refresh() {
         const n = ++seq;
         try {
           const result = await request("state?offset=" + offset);
+          if (page == "settings") result.options = await request("options");
           if (n == seq) {
             data = result;
+            if (data.version) $("revision").textContent = data.version;
             render();
           }
         } catch (e) {
@@ -910,15 +1597,21 @@
         }
       }
       function route() {
-        page = location.hash.slice(1);
-        if (!Object.hasOwn(pages, page)) page = "home";
+        settingsDirty = false;
+        page = location.hash.slice(1).split("/")[0];
+        const tab = location.hash.split("/")[1];
+        if (page === "settings" && Object.hasOwn(sections, tab))
+          currentTab = tab;
+        if (page != "advanced" && !Object.hasOwn(pages, page)) page = "home";
         offset = 0;
         $("nav").innerHTML = Object.entries(pages)
           .map(
             ([k, v]) =>
               (k == "logs" ? "<small>系统</small>" : "") +
               '<a class="' +
-              (page == k ? "on" : "") +
+              (page == k || (page == "advanced" && k == "settings")
+                ? "on"
+                : "") +
               '" href="#' +
               k +
               '">' +
@@ -952,14 +1645,16 @@
       };
       window.onhashchange = route;
       route();
-      setInterval(() => {
+      function autoRefresh() {
         if (
           !paused &&
           !document.hidden &&
-          !["settings", "desktop"].includes(page)
+          !["settings", "advanced", "desktop"].includes(page)
         )
           refresh();
-      }, 6000);
+        setTimeout(autoRefresh, (data?.refresh || 6) * 1000);
+      }
+      setTimeout(autoRefresh, 6000);
     </script>
   </body>
 </html>

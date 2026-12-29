@@ -1,0 +1,21 @@
+services:
+  settings-engine:
+    image: mdcng/mdc:v1.50.8
+    container_name: mdcx-ng
+    environment:
+      TZ: Asia/Shanghai
+      PUID: '1000'
+      PGID: '1001'
+      UMASK: '0022'
+    volumes:
+      - ../ng-settings/config:/config
+      - ../media:/media
+    ports:
+      - "127.0.0.1:9218:9208"
+    restart: unless-stopped
+    mem_limit: 480m
+    healthcheck:
+      test: ["CMD","wget","-qO-","http://127.0.0.1:9208/api/version"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
