@@ -611,13 +611,472 @@
           display: none;
         }
       }
-      .item input.pick {
+      .ng-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+        flex-wrap: wrap;
+      }
+      .ng-title {
+        font-size: 22px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: #09090b;
+      }
+      .ng-count {
+        font-size: 12px;
+        font-weight: 400;
+        color: #71717a;
+        background: #f4f4f5;
+        padding: 2px 9px;
+        border-radius: 999px;
+      }
+      .ng-actions,
+      .ng-tools,
+      .ng-row-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .ng-btn {
+        border: 1px solid #e4e4e7;
+        background: #fff;
+        color: #27272a;
+        border-radius: 8px;
+        padding: 6px 12px;
+        font-size: 12px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .ng-btn:hover {
+        background: #fafafa;
+      }
+      .ng-btn.on {
+        background: #18181b;
+        border-color: #18181b;
+        color: #fff;
+      }
+      .ng-tabs {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        border-bottom: 1px solid #e4e4e7;
+        padding-bottom: 10px;
+        margin-bottom: 12px;
+        flex-wrap: wrap;
+      }
+      .ng-tab {
+        border: 0;
+        background: transparent;
+        color: #52525b;
+        padding: 6px 12px;
+        border-radius: 8px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .ng-tab:hover {
+        background: #fafafa;
+      }
+      .ng-tab.on {
+        background: #f4f4f5;
+        color: #09090b;
+        font-weight: 600;
+      }
+      .ng-more {
+        position: relative;
+        margin-left: 4px;
+      }
+      .ng-more > summary {
+        list-style: none;
+        border: 0;
+        background: transparent;
+        color: #27272a;
+        padding: 6px 12px;
+        border-radius: 8px;
+        font-size: 13px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .ng-more > summary.on,
+      .ng-more > summary:hover {
+        background: #f4f4f5;
+      }
+      .ng-more > summary::-webkit-details-marker {
+        display: none;
+      }
+      .ng-pop {
+        position: absolute;
+        top: 36px;
+        left: 0;
+        min-width: 210px;
+        background: #fff;
+        border: 1px solid #e4e4e7;
+        border-radius: 10px;
+        box-shadow: 0 10px 30px #00000014;
+        padding: 10px;
+        z-index: 20;
+      }
+      .ng-pop-title {
+        font-size: 11px;
+        color: #71717a;
+        padding: 2px 6px 8px;
+      }
+      .ng-pop label {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 7px 6px;
+        border-radius: 6px;
+        font-size: 13px;
+        color: #18181b;
+        cursor: pointer;
+      }
+      .ng-pop label:hover {
+        background: #f4f4f5;
+      }
+      .ng-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        flex: none;
+        display: inline-block;
+        background: #a1a1aa;
+      }
+      .ng-dot.ok { background: #10b981; }
+      .ng-dot.bad { background: #ef4444; }
+      .ng-dot.run { background: #3b82f6; }
+      .ng-dot.wait { background: #f59e0b; }
+      .ng-filters {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 12px;
+        flex-wrap: wrap;
+      }
+      .ng-search {
+        border: 1px solid #e4e4e7;
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-size: 13px;
+        background: #fff;
+        color: #09090b;
+        min-width: 240px;
+        flex: 0 1 320px;
+      }
+      .ng-select {
+        border: 1px solid #e4e4e7;
+        border-radius: 8px;
+        padding: 7px 10px;
+        font-size: 12px;
+        background: #fff;
+        color: #27272a;
+        max-width: 240px;
+      }
+      .ng-table {
+        border: 1px solid #e4e4e7;
+        border-radius: 10px;
+        background: #fff;
+        overflow-x: auto;
+      }
+      .ng-row {
+        display: grid;
+        grid-template-columns: 38px 64px minmax(220px, 2.2fr) minmax(80px, 0.8fr) 74px 86px 150px 66px 96px 44px;
+        align-items: center;
+        gap: 10px;
+        padding: 11px 14px;
+        border-bottom: 1px solid #f4f4f5;
+        font-size: 13px;
+        color: #18181b;
+        min-width: 1040px;
+        position: relative;
+      }
+      .ng-row:last-child {
+        border-bottom: 0;
+      }
+      .ng-headrow {
+        background: #fafafa;
+        color: #71717a;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .ng-thumb {
+        width: 48px;
+        height: 62px;
+        border-radius: 6px;
+        border: 1px solid #e4e4e7;
+        background: #f4f4f5;
+        display: grid;
+        place-items: center;
+        font-size: 10px;
+        color: #a1a1aa;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .ng-id {
+        color: #71717a;
+        font-size: 12px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .ng-name {
+        font-weight: 600;
+        color: #09090b;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .ng-sub {
+        color: #71717a;
+        font-size: 12px;
+        margin-top: 4px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ng-src {
+        background: #eff6ff;
+        color: #2563eb;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-size: 11px;
+        border: 0;
+        cursor: pointer;
+      }
+      .ng-badge {
+        padding: 3px 9px;
+        border-radius: 999px;
+        font-size: 11px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #059669;
+        background: #ecfdf5;
+        white-space: nowrap;
+      }
+      .ng-badge.bad { color: #dc2626; background: #fef2f2; }
+      .ng-badge.run { color: #2563eb; background: #eff6ff; }
+      .ng-badge.wait { color: #d97706; background: #fffbeb; }
+      .ng-badge.skip { color: #71717a; background: #f4f4f5; }
+      .ng-more-btn {
+        border: 0;
+        background: transparent;
+        color: #71717a;
+        cursor: pointer;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 16px;
+        line-height: 1;
+      }
+      .ng-more-btn:hover {
+        background: #f4f4f5;
+      }
+      .ng-menu {
+        position: absolute;
+        right: 12px;
+        top: 44px;
+        min-width: 130px;
+        background: #fff;
+        border: 1px solid #e4e4e7;
+        border-radius: 8px;
+        box-shadow: 0 10px 30px #00000014;
+        padding: 5px;
+        z-index: 15;
+      }
+      .ng-menu button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        border: 0;
+        background: transparent;
+        color: #27272a;
+        padding: 7px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .ng-menu button:hover {
+        background: #f4f4f5;
+      }
+      .ng-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 12px;
+        color: #71717a;
+        font-size: 12px;
+      }
+      .item input.pick,
+      .ng-row input.pick {
         width: 16px;
         height: 16px;
         flex: none;
-        accent-color: var(--primary, #3b7ddd);
+        accent-color: var(--fg);
         cursor: pointer;
       }
+      .ng-title, .ng-name, .ng-btn { color: var(--fg); }
+      .ng-count, .ng-tab.on, .ng-more > summary.on, .ng-more > summary:hover,
+      .ng-headrow, .ng-pop label:hover, .ng-menu button:hover {
+        background: var(--shade);
+        color: var(--fg);
+      }
+      .ng-btn, .ng-search, .ng-select, .ng-table, .ng-pop, .ng-menu,
+      .ng-thumb, .ng-row {
+        background: var(--paper);
+        color: var(--fg);
+        border-color: var(--line);
+      }
+      .ng-row { border-bottom-color: var(--shade); }
+      .ng-tab { color: var(--sub); }
+      .ng-more > summary { color: var(--fg); }
+      .ng-pop-title, .ng-id, .ng-sub, .ng-foot, .ng-headrow { color: var(--sub); }
+      .ng-pop, .ng-menu { box-shadow: 0 10px 30px #00000020; }
+      .ng-btn.on { background: var(--fg); color: var(--paper); border-color: var(--fg); }
+      .ng-more-btn, .ng-menu button {
+        min-height: auto;
+        box-shadow: none;
+        border: 0;
+        background: transparent;
+        color: var(--sub);
+      }
+      .ng-more-btn:hover, .ng-menu button:hover { color: var(--fg); }
+      .ng-search, .ng-select { box-shadow: none; min-height: 36px; }
+      .ng-badge.ok { color: #059669; background: #ecfdf5; }
+      .ng-badge.warn { color: #d97706; background: #fffbeb; }
+      .ng-badge.skip { color: var(--sub); background: var(--shade); }
+      .ng-dot.warn { background: #f59e0b; }
+      .ng-dot.skip { background: #a1a1aa; }
+      .ng-popmenu { position: relative; }
+      .ng-popmenu .ng-menu { display: none; right: 0; top: 30px; }
+      .ng-popmenu[open] .ng-menu { display: block; }
+      .ng-popmenu > summary::-webkit-details-marker { display: none; }
+      .ng-popmenu > summary { list-style: none; }
+      .ng-popmenu .ng-menu button { white-space: nowrap; }
+      .ng-table { overflow: visible; }
+      @media (max-width: 1180px) { .ng-table { overflow-x: auto; } }
+      .ng-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 12px;
+        flex-wrap: wrap;
+      }
+      .ng-chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .ng-chip {
+        border: 1px solid var(--line);
+        background: var(--paper);
+        color: var(--sub);
+        border-radius: 8px;
+        padding: 6px 11px;
+        min-height: 34px;
+        box-shadow: none;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .ng-chip:hover { background: var(--shade); color: var(--fg); }
+      .ng-chip.on { border-color: var(--fg); color: var(--fg); background: var(--shade); }
+      .ng-chip svg { width: 14px; height: 14px; }
+      .ng-view {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .ng-size {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        border: 1px solid var(--line);
+        background: var(--paper);
+        border-radius: 8px;
+        padding: 2px;
+      }
+      .ng-size button {
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        min-height: 28px;
+        padding: 4px 9px;
+        border-radius: 6px;
+        font-size: 12px;
+        color: var(--sub);
+      }
+      .ng-size button.on { background: var(--shade); color: var(--fg); font-weight: 600; }
+      .ng-selbar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        background: var(--shade);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 7px 12px;
+        margin-bottom: 12px;
+        font-size: 12px;
+      }
+      .ng-selbar b { font-weight: 650; color: var(--fg); }
+      .ng-selbar .ng-btn { padding: 4px 9px; min-height: 28px; }
+      .ng-link {
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        padding: 0;
+        min-height: auto;
+        color: #2563eb;
+        font-weight: 500;
+      }
+      .ng-link:hover { background: transparent; text-decoration: underline; }
+      .ng-row.small .ng-thumb { width: 36px; height: 46px; }
+      .ng-row.large .ng-thumb { width: 60px; height: 78px; }
+      .ng-row.large { padding: 15px 14px; }
+      .ng-poster {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+        gap: 14px;
+      }
+      .ng-pcard {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--paper);
+        padding: 10px;
+        cursor: pointer;
+      }
+      .ng-pcard:hover { border-color: var(--sub); }
+      .ng-pcover {
+        height: 180px;
+        border-radius: 6px;
+        background: var(--shade);
+        display: grid;
+        place-items: center;
+        font-size: 20px;
+        font-weight: 600;
+        color: var(--sub);
+        margin-bottom: 9px;
+      }
+      .ng-pname { font-size: 13px; font-weight: 600; color: var(--fg); }
+      .ng-pmeta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-top: 6px;
+        font-size: 11px;
+        color: var(--sub);
+      }
+      .ng-empty {
+        padding: 48px 20px;
+        text-align: center;
+        color: var(--sub);
+        font-size: 13px;
+      }
+      .ng-empty b { display: block; color: var(--fg); font-size: 15px; margin-bottom: 6px; }
       .tag.task {
         background: var(--shade);
         color: var(--fg);
@@ -1266,6 +1725,11 @@
         add: "M12 4v16M4 12h16",
         theme: "M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z",
         search: "M10 3a7 7 0 1 0 .1 0M15 15l6 6",
+        trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6m4-6v6",
+        subtitle: "M4 5h16v14H4zM7 10h10M7 14h7",
+        image: "M3 5h18v14H3zM8 10a2 2 0 1 0 .1 0M4 17l5-5 4 4 3-3 4 4",
+        columns: "M4 4h16v16H4zM10 4v16M15 4v16",
+        spark: "M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2ZM19 15v4m-2-2h4",
       };
       const icon = (k) =>
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
@@ -1291,17 +1755,36 @@
         running: "刮削中",
         error: "异常",
       };
-      const statusFilters = {
-        success: ["success"],
-        failed: ["failed", "error"],
-        running: ["running"],
-        queued: ["queued", "waiting"],
-      };
+      const statusTabs = [
+        ["", "全部"],
+        ["success", "已完成"],
+        ["running", "处理中"],
+        ["failed", "失败"],
+        ["duplicate", "已跳过"],
+      ];
+      const statusOptions = [
+        ["success", "已完成", "ok"],
+        ["running", "处理中", "run"],
+        ["queued", "等待中", "wait"],
+        ["running", "重整理中", "run"],
+        ["waiting", "待重整理", "warn"],
+        ["failed", "失败", "bad"],
+        ["error", "已停止", "warn"],
+        ["duplicate", "已跳过", "skip"],
+      ];
       let data,
         page,
         offset = 0,
         historyFilter = "",
+        historyMulti = new Set(),
+        historyQuery = "",
         historyTask = "",
+        historyMoreOpen = false,
+        historyColsOpen = false,
+        historyChips = { noSubtitle: false, noResult: false, manual: false },
+        historySize = localStorage.mdcxSize || "small",
+        historyView = localStorage.mdcxView || "list",
+        historyCols = JSON.parse(localStorage.mdcxCols || "{}"),
         pickerMode = "folder",
         pickerPath = "",
         pickerSelected = "",
@@ -1470,6 +1953,450 @@
             '，或手动扫描该目录。记录会显示在这里。</p><a class="btn" href="#task">前往手动任务</a></div>'
         );
       }
+      function parseVideo(source) {
+        const parts = String(source || "").split("/").filter(Boolean);
+        const name = parts[parts.length - 1] || "";
+        const m =
+          name.match(/([A-Za-z]{2,8}[-_ ]?\d{2,5})/) ||
+          String(source || "").match(/([A-Za-z]{2,8}[-_ ]?\d{2,5})/);
+        const code = m ? m[1].toUpperCase().replace(/[\s_]/g, "-") : "";
+        let actor = "—";
+        const idx = parts.findIndex(
+          (p) => code && p.toUpperCase().replace(/[\s_]/g, "-").includes(code),
+        );
+        if (idx > 0) actor = parts[idx - 1];
+        const thumb = (
+          code ? code.split(/[- ]/)[0] : name.replace(/\.[^.]+$/, "").slice(0, 4)
+        ).toUpperCase();
+        return { code, name, actor, thumb, cn: /中字|中文|字幕/.test(name) };
+      }
+      function statusInfo(status) {
+        const map = {
+          success: ["已完成", "ok"],
+          resolved: ["已完成", "ok"],
+          running: ["处理中", "run"],
+          queued: ["等待中", "wait"],
+          waiting: ["等待稳定", "wait"],
+          failed: ["失败", "bad"],
+          error: ["异常", "bad"],
+          duplicate: ["已跳过", "skip"],
+        };
+        return map[status] || [labels[status] || status, "skip"];
+      }
+      function historyStatusParam() {
+        if (historyMulti.size) return [...historyMulti].join(",");
+        return historyFilter || "";
+      }
+      function ngShow(key) {
+        return historyCols[key] !== false;
+      }
+      function ngCols() {
+        const parts = ["38px", "64px", "minmax(220px, 2.2fr)"];
+        if (ngShow("actor")) parts.push("minmax(90px, 0.8fr)");
+        if (ngShow("source")) parts.push("74px");
+        if (ngShow("mode")) parts.push("86px");
+        if (ngShow("changed")) parts.push("150px");
+        if (ngShow("elapsed")) parts.push("66px");
+        if (ngShow("status")) parts.push("96px");
+        parts.push("44px");
+        return parts.join(" ");
+      }
+      function ngVisible(jobs) {
+        return jobs.filter(
+          (j) =>
+            !(historyChips.noSubtitle && j.subtitle) &&
+            !(historyChips.noResult && j.result) &&
+            !(historyChips.manual && !j.task),
+        );
+      }
+      function ngTable(jobs, allSelected) {
+        const colStyle = "grid-template-columns:" + ngCols();
+        const head =
+          '<div class="ng-row ng-headrow" style="' +
+          colStyle +
+          '">' +
+          '<input type="checkbox" class="pick" id="ngCheckAll" aria-label="全选当前页"' +
+          (allSelected ? " checked" : "") +
+          ">" +
+          "<span>ID</span><span>影片 / 番号</span>" +
+          (ngShow("actor") ? "<span>演员</span>" : "") +
+          (ngShow("source") ? "<span>来源</span>" : "") +
+          (ngShow("mode") ? "<span>整理模式</span>" : "") +
+          (ngShow("changed") ? "<span>创建时间</span>" : "") +
+          (ngShow("elapsed") ? "<span>用时</span>" : "") +
+          (ngShow("status") ? "<span>状态</span>" : "") +
+          "<span>操作</span></div>";
+        const body = jobs
+          .map((j) => {
+            const v = parseVideo(j.source);
+            const [st, cls] = statusInfo(j.status);
+            const menu =
+              '<details class="ng-popmenu"><summary class="ng-more-btn" title="更多操作">⋮</summary><div class="ng-menu">' +
+              '<button type="button" data-act="detail' +
+              j.id +
+              '">查看详情</button>' +
+              (["failed", "error"].includes(j.status)
+                ? '<button type="button" data-act="retry' + j.id + '">重试</button>'
+                : "") +
+              (j.status === "success"
+                ? '<button type="button" data-act="subtitle' + j.id + '">下载字幕</button>'
+                : "") +
+              '<button type="button" data-act="deleteOne' +
+              j.id +
+              '">删除记录</button></div></details>';
+            return (
+              '<div class="ng-row ' +
+              esc(historySize) +
+              '" style="' +
+              colStyle +
+              '">' +
+              '<input type="checkbox" class="pick" data-id="' +
+              j.id +
+              '" aria-label="选择记录 #' +
+              j.id +
+              '"' +
+              (selectedJobs.has(j.id) ? " checked" : "") +
+              ">" +
+              '<span class="ng-id">#' +
+              j.id +
+              '</span><div style="display:flex;align-items:center;gap:10px;min-width:0">' +
+              '<div class="ng-thumb">' +
+              esc(v.thumb) +
+              '</div><div style="min-width:0">' +
+              '<div class="ng-name">' +
+              esc(v.code || v.name) +
+              (v.cn ? '<span class="ng-src" style="background:#dbeafe;color:#1d4ed8">中字</span>' : "") +
+              (j.task
+                ? '<button type="button" class="ng-link" data-act="task' +
+                  j.task +
+                  '">任务 #' +
+                  j.task +
+                  "</button>"
+                : "") +
+              '</div><div class="ng-sub" title="' +
+              esc(j.source) +
+              '">' +
+              esc(v.name) +
+              (j.note ? " · " + esc(j.note) : "") +
+              "</div></div></div>" +
+              (ngShow("actor") ? "<span>" + esc(v.actor) + "</span>" : "") +
+              (ngShow("source")
+                ? '<span><span class="ng-src">' + (j.task ? "手动" : "监控") + "</span></span>"
+                : "") +
+              (ngShow("mode") ? "<span>硬链接</span>" : "") +
+              (ngShow("changed")
+                ? '<span class="ng-sub" style="margin:0">' + dt(j.changed) + "</span>"
+                : "") +
+              (ngShow("elapsed")
+                ? '<span class="ng-sub" style="margin:0">' +
+                  (j.elapsed ? j.elapsed.toFixed(2) + "s" : "—") +
+                  "</span>"
+                : "") +
+              (ngShow("status")
+                ? '<span class="ng-badge ' +
+                  cls +
+                  '"><span class="ng-dot ' +
+                  cls +
+                  '"></span>' +
+                  st +
+                  "</span>"
+                : "") +
+              menu +
+              "</div>"
+            );
+          })
+          .join("");
+        return (
+          '<div class="ng-table">' +
+          head +
+          (body ||
+            '<div class="ng-empty"><b>当前筛选下暂无记录</b>切换其他状态或任务查看刮削记录。</div>') +
+          "</div>"
+        );
+      }
+      function ngPosters(jobs) {
+        return (
+          '<div class="ng-poster">' +
+          jobs
+            .map((j) => {
+              const v = parseVideo(j.source);
+              const [st, cls] = statusInfo(j.status);
+              return (
+                '<div class="ng-pcard" data-act="detail' +
+                j.id +
+                '"><div class="ng-pcover">' +
+                esc(v.thumb) +
+                '</div><div class="ng-pname">' +
+                esc(v.code || v.name) +
+                '</div><div class="ng-pmeta"><span>#' +
+                j.id +
+                '</span><span class="ng-badge ' +
+                cls +
+                '"><span class="ng-dot ' +
+                cls +
+                '"></span>' +
+                st +
+                "</span></div></div>"
+              );
+            })
+            .join("") +
+          "</div>"
+        );
+      }
+      function ngHistory() {
+        const c = data.counts;
+        const total = Object.values(c).reduce((a, b) => a + b, 0);
+        const filtered = data.filtered_total ?? total;
+        const jobs = ngVisible(data.jobs || []);
+        const allSelected = jobs.length > 0 && jobs.every((j) => selectedJobs.has(j.id));
+        const status = historyStatusParam();
+        const chips = [
+          ["noSubtitle", "仅看无字幕", "subtitle"],
+          ["noResult", "仅看无输出", "image"],
+          ["manual", "仅看手动任务", "task"],
+        ];
+        const cols = [
+          ["actor", "演员"],
+          ["source", "来源"],
+          ["mode", "整理模式"],
+          ["changed", "创建时间"],
+          ["elapsed", "用时"],
+          ["status", "状态"],
+        ];
+        return (
+          '<div class="ng-head">' +
+          '<div class="ng-title">刮削记录<span class="ng-count">共 ' +
+          total.toLocaleString("zh-CN") +
+          ' 条</span></div>' +
+          '<div class="ng-actions">' +
+          '<button type="button" class="ng-btn" data-act="subtitleSelected">' +
+          icon("subtitle") +
+          "批量补字幕</button>" +
+          '<button type="button" class="ng-btn" data-act="delete">' +
+          icon("trash") +
+          "删除选中" +
+          (selectedJobs.size ? " (" + selectedJobs.size + ")" : "") +
+          "</button></div></div>" +
+          '<div class="ng-tabs">' +
+          statusTabs
+            .map(
+              ([k, t]) =>
+                '<button type="button" class="ng-tab' +
+                (!historyMulti.size && historyFilter === k ? " on" : "") +
+                '" data-status-tab="' +
+                k +
+                '">' +
+                t +
+                "</button>",
+            )
+            .join("") +
+          '<details class="ng-more"' +
+          (historyMoreOpen ? " open" : "") +
+          ' id="historyMore"><summary class="' +
+          (historyMulti.size ? "on" : "") +
+          '">更多状态 ∨</summary><div class="ng-pop">' +
+          '<div class="ng-pop-title">按状态组合筛选（可多选）</div>' +
+          '<label><input type="checkbox" data-status-all' +
+          (!historyMulti.size ? " checked" : "") +
+          "> 全部状态</label>" +
+          statusOptions
+            .map(
+              ([k, t, cls]) =>
+                '<label><input type="checkbox" data-status-opt="' +
+                k +
+                '"' +
+                (historyMulti.has(k) ? " checked" : "") +
+                '><span class="ng-dot ' +
+                cls +
+                '"></span>' +
+                t +
+                "</label>",
+            )
+            .join("") +
+          "</div></details>" +
+          '<div class="ng-tools" style="margin-left:auto">' +
+          '<button type="button" class="ng-btn" data-act="scan">' +
+          icon("spark") +
+          "扫描目录</button>" +
+          '<button type="button" class="ng-btn" data-act="pause">' +
+          icon("pause") +
+          (paused ? "恢复刷新" : "暂停刷新") +
+          "</button>" +
+          '<button type="button" class="ng-btn" data-act="refresh">' +
+          icon("refresh") +
+          "刷新</button>" +
+          '<details class="ng-more"' +
+          (historyColsOpen ? " open" : "") +
+          ' id="historyCols"><summary>' +
+          icon("columns") +
+          '列设置 ∨</summary><div class="ng-pop" style="left:auto;right:0">' +
+          '<div class="ng-pop-title">显示列</div>' +
+          cols
+            .map(
+              ([k, t]) =>
+                '<label><input type="checkbox" data-col="' +
+                k +
+                '"' +
+                (ngShow(k) ? " checked" : "") +
+                "> " +
+                t +
+                "</label>",
+            )
+            .join("") +
+          "</div></details></div></div>" +
+          '<div class="ng-bar"><div class="ng-chips">' +
+          '<input id="historyQuery" class="ng-search" type="search" placeholder="搜索番号、路径、演员..." value="' +
+          esc(historyQuery) +
+          '">' +
+          chips
+            .map(
+              ([k, t, ic]) =>
+                '<button type="button" class="ng-chip' +
+                (historyChips[k] ? " on" : "") +
+                '" data-chip="' +
+                k +
+                '">' +
+                icon(ic) +
+                t +
+                "</button>",
+            )
+            .join("") +
+          '</div><div class="ng-view"><span class="sub">封面</span><div class="ng-size">' +
+          [
+            ["small", "小"],
+            ["medium", "中"],
+            ["large", "大"],
+            ["xlarge", "超大"],
+          ]
+            .map(
+              ([k, t]) =>
+                '<button type="button" data-size="' +
+                k +
+                '" class="' +
+                (historySize === k ? "on" : "") +
+                '">' +
+                t +
+                "</button>",
+            )
+            .join("") +
+          '</div><div class="ng-size">' +
+          '<button type="button" data-view="list" class="' +
+          (historyView === "list" ? "on" : "") +
+          '">列表</button>' +
+          '<button type="button" data-view="poster" class="' +
+          (historyView === "poster" ? "on" : "") +
+          '">海报</button></div></div></div>' +
+          (selectedJobs.size
+            ? '<div class="ng-selbar"><b>已选 ' +
+              selectedJobs.size +
+              ' 项</b>' +
+              '<button type="button" class="ng-btn" data-act="retrySelected">批量重试</button>' +
+              '<button type="button" class="ng-btn" data-act="subtitleSelected">批量补字幕</button>' +
+              '<button type="button" class="ng-btn" data-act="delete">删除选中</button>' +
+              '<button type="button" class="ng-btn" data-act="selectAll">取消选择</button></div>'
+            : "") +
+          (historyTask
+            ? '<div class="ng-bar"><div class="ng-chips"><span class="sub">当前任务筛选：#' +
+              esc(historyTask) +
+              '</span><button type="button" class="ng-chip" data-act="clearTask">清除任务筛选</button></div></div>'
+            : "") +
+          (historyView === "poster"
+            ? ngPosters(jobs)
+            : ngTable(jobs, allSelected)) +
+          '<div class="ng-foot"><span>' +
+          (status || historyTask || historyQuery || chips.some(([k]) => historyChips[k])
+            ? "筛选结果 " +
+              filtered +
+              " 条 · 显示 " +
+              jobs.length +
+              " 条 · 共 " +
+              total +
+              " 条"
+            : "共 " + total + " 条 · 已解决 " + (c.resolved || 0) + " 条") +
+          '</span><div class="ng-actions">' +
+          (offset ? '<button type="button" class="ng-btn" data-act="prev">上一页</button>' : "") +
+          (offset + 50 < filtered
+            ? '<button type="button" class="ng-btn" data-act="next">下一页</button>'
+            : "") +
+          "</div></div>"
+        );
+      }
+      function ngWire() {
+        const q = $("historyQuery");
+        if (q) {
+          let t;
+          q.oninput = () => {
+            clearTimeout(t);
+            t = setTimeout(() => {
+              historyQuery = q.value.trim();
+              offset = 0;
+              refresh();
+            }, 300);
+          };
+        }
+        const all = $("ngCheckAll");
+        if (all)
+          all.onchange = () => {
+            for (const b of document.querySelectorAll("#view input.pick[data-id]")) {
+              b.checked = all.checked;
+              const id = Number(b.dataset.id);
+              if (all.checked) selectedJobs.add(id);
+              else selectedJobs.delete(id);
+            }
+            render();
+          };
+        for (const b of document.querySelectorAll("#view [data-status-tab]"))
+          b.onclick = () => {
+            historyFilter = b.dataset.statusTab;
+            historyMulti.clear();
+            historyMoreOpen = false;
+            offset = 0;
+            refresh();
+          };
+        for (const c of document.querySelectorAll("#view [data-status-all]"))
+          c.onchange = () => {
+            historyMulti.clear();
+            historyFilter = "";
+            offset = 0;
+            refresh();
+          };
+        for (const c of document.querySelectorAll("#view [data-status-opt]"))
+          c.onchange = () => {
+            if (c.checked) historyMulti.add(c.dataset.statusOpt);
+            else historyMulti.delete(c.dataset.statusOpt);
+            historyFilter = "";
+            offset = 0;
+            refresh();
+          };
+        for (const c of document.querySelectorAll("#view [data-col]"))
+          c.onchange = () => {
+            historyCols[c.dataset.col] = c.checked;
+            localStorage.mdcxCols = JSON.stringify(historyCols);
+            render();
+          };
+        for (const b of document.querySelectorAll("#view [data-chip]"))
+          b.onclick = () => {
+            const k = b.dataset.chip;
+            historyChips[k] = !historyChips[k];
+            render();
+          };
+        for (const b of document.querySelectorAll("#view [data-size]"))
+          b.onclick = () => {
+            historySize = b.dataset.size;
+            localStorage.mdcxSize = historySize;
+            render();
+          };
+        for (const b of document.querySelectorAll("#view [data-view]"))
+          b.onclick = () => {
+            historyView = b.dataset.view;
+            localStorage.mdcxView = historyView;
+            render();
+          };
+        const more = $("historyMore"),
+          cols = $("historyCols");
+        if (more) more.ontoggle = () => (historyMoreOpen = more.open);
+        if (cols) cols.ontoggle = () => (historyColsOpen = cols.open);
+      }
       function render() {
         const { counts: c, cfg: f, jobs, events } = data;
         let html = "",
@@ -1584,65 +2511,7 @@
               .join("") ||
               '<div class="empty"><b>暂无重复文件</b><p>新任务匹配到已成功刮削的视频后，会在这里显示两个路径和匹配依据。</p><a href="#task" class="btn">前往扫描</a></div>');
         } else if (page == "history") {
-          const sum = (keys) => keys.reduce((n, k) => n + (c[k] || 0), 0);
-          const tabs = [["", "全部", total]].concat(
-            Object.entries({
-              success: "成功",
-              failed: "失败",
-              running: "刮削中",
-              queued: "排队中",
-            }).map(([k, t]) => [k, t, sum(statusFilters[k])]),
-          );
-          const filtered = data.filtered_total ?? total;
-          const allSelected = jobs.length > 0 && jobs.every((j) => selectedJobs.has(j.id));
-          html =
-            head(
-              "刮削记录",
-              '<div class="actions"><a class="btn" href="#settings/subtitles">字幕设置</a>' +
-                btn("refresh", "刷新") +
-                btn("selectAll", allSelected ? "取消全选" : "全选") +
-                btn("retrySelected", "批量重试") +
-                btn("subtitleSelected", "批量下载字幕") +
-                btn("delete", "删除选中" + (selectedJobs.size ? " (" + selectedJobs.size + ")" : "")) +
-                "</div>",
-            ) +
-            alert +
-            '<div class="filters"><div id="historyFilters" class="actions">' +
-            tabs
-              .map(
-                ([k, t, n]) =>
-                  `<button type="button" data-filter="${k}" class="${historyFilter === k ? "primary" : ""}">${t} ${n}</button>`,
-              )
-              .join("") +
-            "</div>" +
-            '<select id="historyTask" aria-label="按任务 ID 筛选"><option value="">全部任务</option>' +
-            (data.tasks || [])
-              .map(
-                (t) =>
-                  `<option value="${t.id}" ${historyTask === String(t.id) ? "selected" : ""}>#${t.id} · ${t.kind === "file" ? "单文件" : "文件夹"} ${esc(t.path)}</option>`,
-              )
-              .join("") +
-            "</select></div>" +
-            section(
-              "共 " +
-                total +
-                " 条 · 已解决 " +
-                (c.resolved || 0) +
-                " 条" +
-                (historyFilter || historyTask ? " · 筛选结果 " + filtered + " 条" : ""),
-              '<div class="actions">' +
-                (historyTask ? '<a href="#history">清除任务筛选</a>' : "") +
-                (offset ? btn("prev", "上一页") : "") +
-                (offset + 50 < filtered ? btn("next", "下一页") : "") +
-                "</div>",
-            ) +
-            rows(
-              jobs,
-              historyFilter || historyTask
-                ? '<div class="empty"><b>当前筛选下暂无记录</b><p>切换其他状态或任务查看刮削记录。</p></div>'
-                : "",
-              { select: true, detail: true },
-            );
+          html = alert + ngHistory();
         } else if (page == "task") {
           html =
             head(
@@ -1744,19 +2613,7 @@
         }
         $("view").innerHTML = html;
         if (page == "settings") wireSettings(data.options);
-        if (page == "history") {
-          for (const b of $("historyFilters").querySelectorAll("[data-filter]"))
-            b.onclick = () => {
-              historyFilter = b.dataset.filter;
-              offset = 0;
-              refresh();
-            };
-          $("historyTask").onchange = (e) => {
-            historyTask = e.target.value;
-            offset = 0;
-            refresh();
-          };
-        }
+        if (page == "history") ngWire();
       }
       const sections = {
         dedup: [
@@ -2875,8 +3732,15 @@
             "state?offset=" +
               offset +
               (page === "duplicates" ? "&duplicates" : "") +
-              (page === "history" && historyFilter ? "&status=" + historyFilter : "") +
-              (page === "history" && historyTask ? "&task=" + encodeURIComponent(historyTask) : ""),
+              (page === "history" && historyStatusParam()
+                ? "&status=" + encodeURIComponent(historyStatusParam())
+                : "") +
+              (page === "history" && historyTask
+                ? "&task=" + encodeURIComponent(historyTask)
+                : "") +
+              (page === "history" && historyQuery
+                ? "&q=" + encodeURIComponent(historyQuery)
+                : ""),
           );
           if (page == "settings") result.options = await request("options");
           if (n == seq) {
@@ -2910,6 +3774,11 @@
         if (!Object.hasOwn(pages, page)) page = "home";
         offset = 0;
         historyFilter = "";
+        historyMulti.clear();
+        historyQuery = "";
+        historyMoreOpen = false;
+        historyColsOpen = false;
+        historyChips = { noSubtitle: false, noResult: false, manual: false };
         historyTask = page === "history" && /^\d+$/.test(tab || "") ? tab : "";
         selectedJobs.clear();
         $("nav").innerHTML = Object.entries(pages)
@@ -2933,18 +3802,19 @@
         refresh();
       }
       document.onclick = (e) => {
+        for (const d of document.querySelectorAll("details.ng-more[open],details.ng-popmenu[open]"))
+          if (!e.target.closest("details")) d.open = false;
         if (e.target.closest("a")) {
           $("dialog").close();
           document.body.classList.remove("open");
         }
         if (!e.target.closest("aside,#menu"))
           document.body.classList.remove("open");
-        if (e.target.matches("input.pick")) {
+        if (e.target.matches("input.pick") && e.target.dataset.id) {
           const id = Number(e.target.dataset.id);
           if (e.target.checked) selectedJobs.add(id);
           else selectedJobs.delete(id);
-          const del = document.querySelector('[data-act="delete"]');
-          if (del) del.textContent = "删除选中" + (selectedJobs.size ? " (" + selectedJobs.size + ")" : "");
+          render();
           return;
         }
         const a = e.target.closest("[data-act]")?.dataset.act;
@@ -2959,7 +3829,7 @@
         else if (a == "pickFolder") openPicker("folder");
         else if (a == "pickFile") openPicker("file");
         else if (a == "selectAll") {
-          const boxes = [...document.querySelectorAll("#view input.pick")];
+          const boxes = [...document.querySelectorAll("#view input.pick[data-id]")];
           const all = boxes.length > 0 && boxes.every((b) => b.checked);
           for (const b of boxes) {
             b.checked = !all;
@@ -2990,6 +3860,18 @@
             selectedJobs.clear();
             act({ action: "delete", ids }, "已删除 " + ids.length + " 条记录");
           }
+        } else if (a == "clearTask") {
+          historyTask = "";
+          offset = 0;
+          refresh();
+        } else if (a.startsWith("task") && /^\d+$/.test(a.slice(4))) {
+          historyTask = a.slice(4);
+          offset = 0;
+          refresh();
+        } else if (a.startsWith("deleteOne")) {
+          const id = Number(a.slice(9));
+          if (confirm("确定删除刮削记录 #" + id + "？此操作不可恢复。"))
+            act({ action: "delete", ids: [id] }, "已删除记录 #" + id);
         } else if (a.startsWith("detail")) showDetail(Number(a.slice(6)));
         else if (a == "pause") {
           paused = !paused;

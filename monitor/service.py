@@ -39,10 +39,11 @@ DEFAULT = dict(
     enabled=True,
 )
 STATUS_FILTERS = {
-    "success": ("success",),
+    "success": ("success", "resolved"),
     "failed": ("failed", "error"),
     "running": ("running",),
     "queued": ("queued", "waiting"),
+    "duplicate": ("duplicate",),
 }
 lock = threading.RLock()
 wake = threading.Event()
@@ -828,21 +829,28 @@ def detail(job_id):
         return dict(job=item, logs=logs)
 
 
-def state(offset=0, duplicates=False, status="", task=""):
+def state(offset=0, duplicates=False, status="", task="", q=""):
     with database() as db:
         show = overrides(db).get("show_resolved", True)
-        statuses = STATUS_FILTERS.get(status)
+        statuses = set()
+        for key in ([s.strip() for s in status.split(",")] if status else []):
+            statuses.update(STATUS_FILTERS.get(key, ()))
         clauses = ["(? OR status!='resolved')"]
         params = [show]
         if statuses:
             clauses.append("status IN (" + ",".join("?" * len(statuses)) + ")")
-            params.extend(statuses)
+            params.extend(sorted(statuses))
         if task:
             try:
                 clauses.append("task=?")
                 params.append(int(task))
             except ValueError:
                 clauses.append("1=0")
+        q = q.strip()
+        if q:
+            like = "%" + q + "%"
+            clauses.append("(source LIKE ? OR result LIKE ? OR note LIKE ? OR CAST(task AS TEXT)=?)")
+            params.extend([like, like, like, q])
         where = " AND ".join(clauses)
         jobs = [
             dict(r)
@@ -851,7 +859,18 @@ def state(offset=0, duplicates=False, status="", task=""):
                 (*params, offset),
             )
         ]
+        elapsed = {}
+        if jobs:
+            marks = ",".join("?" * len(jobs))
+            for r in db.execute(
+                "SELECT job,max(at)-min(at) FROM job_logs WHERE job IN ("
+                + marks
+                + ") GROUP BY job",
+                [j["id"] for j in jobs],
+            ):
+                elapsed[r[0]] = max(0.0, r[1] or 0.0)
         for j in jobs:
+            j["elapsed"] = round(elapsed.get(j["id"], 0.0), 2)
             if j["status"] == "success" and j["result"]:
                 sub = db.execute("SELECT status,note FROM subtitles WHERE job=?", (j["id"],)).fetchone()
                 if sub:
@@ -867,7 +886,7 @@ def state(offset=0, duplicates=False, status="", task=""):
         )
         filtered_total = (
             db.execute("SELECT count(*) FROM job_history WHERE " + where, params).fetchone()[0]
-            if statuses or task
+            if statuses or task or q
             else sum(counts.values())
         )
         tasks = [dict(r, stats={}) for r in db.execute("SELECT * FROM tasks ORDER BY id DESC LIMIT 100")]
@@ -1012,6 +1031,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "duplicates" in q,
                     q.get("status", [""])[0],
                     q.get("task", [""])[0],
+                    q.get("q", [""])[0],
                 )
             )
         elif parts.path == "/browse":

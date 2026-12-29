@@ -381,6 +381,29 @@ class TestRouting(unittest.TestCase):
         self.assertEqual(len(page["jobs"]), 1)
         self.assertEqual(s.state(status="unknown")["filtered_total"], len(rows))
 
+    def test_state_multi_status_search_and_elapsed(self):
+        import time
+
+        now = time.time()
+        with s.database() as db:
+            for i, (src, status) in enumerate(
+                [("IPZZ-178.mp4", "success"), ("f1.mp4", "failed"), ("d1.mp4", "duplicate")], 1
+            ):
+                db.execute(
+                    "INSERT INTO jobs(source,signature,config,status,changed) VALUES(?,?,?,?,?)",
+                    (src, "m" + str(i), "cfg", status, now + i),
+                )
+            jid = db.execute("SELECT id FROM jobs WHERE source='IPZZ-178.mp4'").fetchone()[0]
+            db.execute("INSERT INTO job_logs(job,at,message) VALUES(?,?,?)", (jid, now, "start"))
+            db.execute("INSERT INTO job_logs(job,at,message) VALUES(?,?,?)", (jid, now + 3.25, "done"))
+        self.assertEqual(s.state(status="success,failed")["filtered_total"], 2)
+        self.assertEqual(s.state(status="failed,duplicate")["filtered_total"], 2)
+        self.assertEqual(s.state(status="success,unknown")["filtered_total"], 1)
+        self.assertEqual(s.state(q="IPZZ")["filtered_total"], 1)
+        self.assertEqual(s.state(q="no-such")["filtered_total"], 0)
+        one = s.state(status="success", q="IPZZ")["jobs"][0]
+        self.assertEqual(one["elapsed"], 3.25)
+
     def test_browse(self):
         root = s.browse("")
         self.assertIn("in", [f["name"] for f in root["folders"]])
