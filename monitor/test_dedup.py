@@ -50,10 +50,10 @@ class TestDedup(unittest.TestCase):
         other = self.src.with_name("NEW-001.mp4")
         os.link(self.src, other)
         state = self.run_file()
-        self.assertEqual(state["counts"], {"success": 1, "failed": 1})
+        self.assertEqual(state["counts"], {"success": 1, "resolved": 1})
         self.assertEqual(state["duplicates"]["total"], 0)
         self.assertTrue(self.src.samefile(other))
-        self.assertTrue(self.bad.samefile(other))
+        self.assertFalse(self.bad.exists())
 
     def test_stale(self):
         self.copy()
@@ -121,3 +121,125 @@ class TestDedup(unittest.TestCase):
         state = self.run_file()
         self.assertEqual(state["counts"], {"success": 2})
         self.assertEqual(state["duplicates"]["items"][0]["method"], "frames")
+
+    def fail_once(self):
+        self.run_file(lambda p: (False, "previous failure"))
+        self.other = self.src.with_name("renamed.mp4")
+
+    def test_move_and_prune(self):
+        self.fail_once()
+        self.src.rename(self.other)
+        s.initialize()
+        state = self.run_file()
+        self.assertEqual(state["counts"], {"resolved": 1, "success": 1})
+        self.assertTrue(self.other.is_file())
+        self.assertFalse(self.bad.parent.parent.exists())
+        self.assertTrue((s.MEDIA / "B").is_dir())
+        history = next(j for j in state["jobs"] if j["status"] == "resolved")
+        self.assertIn("previous failure", history["note"])
+        self.assertIn("关联成功 #2", history["note"])
+        self.override(show_resolved=False)
+        self.assertEqual(s.state()["counts"], {"success": 1})
+        self.override(show_resolved=True)
+        self.assertEqual(s.state()["counts"]["resolved"], 1)
+
+    def test_several_copies_and_unmanaged(self):
+        self.fail_once()
+        extra = self.src.with_name("extra.mp4")
+        shutil.copyfile(self.src, extra)
+        self.run_file(lambda p: (False, "failure 2"))
+        unmanaged = self.bad.parent / "unmanaged.mp4"
+        os.link(self.src, unmanaged)
+        shutil.copyfile(self.src, self.other)
+        self.override(dedup_enabled=False, dedup_full=False)
+        state = self.run_file()
+        self.assertEqual(state["counts"], {"success": 1, "resolved": 2})
+        self.assertTrue(unmanaged.samefile(self.src))
+        self.assertFalse(self.bad.exists())
+        self.assertFalse((self.bad.parent.parent / "extra").exists())
+        for p in [extra, self.other, self.src]:
+            self.assertEqual(p.read_bytes(), b"data")
+        self.assertIn("SHA-256", next(j for j in state["jobs"] if j["status"] == "resolved")["note"])
+
+    def test_replaced_bad(self):
+        self.fail_once()
+        self.bad.unlink()
+        shutil.copyfile(self.src, self.bad)
+        os.link(self.bad, self.bad.with_suffix(".bak"))
+        self.src.rename(self.other)
+        self.assertEqual(self.run_file()["counts"], {"success": 1, "failed": 1})
+        self.assertTrue(self.bad.exists())
+
+    def test_symlink_bad(self):
+        self.fail_once()
+        self.bad.unlink()
+        self.bad.symlink_to(self.src)
+        os.link(self.src, self.other)
+        self.run_file()
+        self.assertTrue(self.bad.is_symlink())
+        self.assertTrue(self.src.exists())
+
+    def test_single_remaining_link(self):
+        self.fail_once()
+        shutil.copyfile(self.src, self.other)
+        self.src.unlink()
+        self.run_file()
+        self.assertTrue(self.bad.is_file())
+
+    def test_cleanup_disabled(self):
+        self.fail_once()
+        self.override(cleanup_failed=False)
+        self.src.rename(self.other)
+        self.assertEqual(self.run_file()["counts"], {"success": 1, "failed": 1})
+        self.assertTrue(self.bad.samefile(self.other))
+
+    def test_keep_directory_on_retry(self):
+        self.fail_once()
+        self.override(cleanup_empty=False)
+        s.change({"action": "retry", "id": 1})
+        self.assertEqual(self.run_file()["counts"], {"success": 1, "resolved": 1})
+        self.assertTrue(self.bad.parent.is_dir())
+        self.assertFalse(self.bad.exists())
+
+    def test_different_content_same_sample(self):
+        self.src.write_bytes(bytes(5 * 1024 * 1024))
+        self.fail_once()
+        shutil.copyfile(self.src, self.other)
+        with self.other.open("r+b") as out:
+            out.seek(1500000)
+            out.write(b"X")
+        self.override(dedup_full=False)
+        self.assertEqual(self.run_file()["counts"], {"success": 1, "failed": 1})
+        self.assertTrue(self.bad.samefile(self.src))
+
+    def test_cleanup_error_isolated(self):
+        self.fail_once()
+        self.src.rename(self.other)
+        with patch.object(s.cleanup, "prune", side_effect=OSError("protected")):
+            state = self.run_file()
+        self.assertEqual(state["counts"].get("success"), 1)
+        self.assertTrue(self.other.exists())
+
+    def test_retry_renamed_while_waiting(self):
+        self.fail_once()
+        s.change({"action": "retry", "id": 1})
+        self.src.rename(self.other)
+        self.assertEqual(self.run_file()["counts"], {"success": 1, "resolved": 1})
+        self.assertFalse(self.bad.exists())
+
+    def test_missing_result_keeps_failure(self):
+        self.fail_once()
+        self.src.rename(self.other)
+        with patch.object(s.features, "publish", return_value=""):
+            self.run_file()
+        self.assertTrue(self.bad.samefile(self.other))
+
+    def test_duplicate_resolves_old_failure(self):
+        self.fail_once()
+        self.override(cleanup_failed=False)
+        shutil.copyfile(self.src, self.other)
+        self.run_file()
+        self.override(cleanup_failed=True)
+        os.link(self.other, self.src.with_name("third.mp4"))
+        self.assertEqual(self.run_file()["counts"], {"success": 1, "resolved": 1, "duplicate": 1})
+        self.assertFalse(self.bad.exists())

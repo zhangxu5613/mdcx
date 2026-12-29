@@ -269,6 +269,7 @@
         border-radius: 5px;
         white-space: nowrap;
       }
+      .resolved,
       .success {
         background: var(--mint);
         color: var(--green);
@@ -1014,6 +1015,7 @@
       };
       const labels = {
         success: "成功",
+        resolved: "已解决",
         failed: "失败",
         duplicate: "已跳过",
         waiting: "等待稳定",
@@ -1150,6 +1152,9 @@
                 '">' +
                 labels[j.status] +
                 "</span><div>" +
+                "#" +
+                j.id +
+                "　" +
                 esc(j.source) +
                 "<small>" +
                 esc(j.result) +
@@ -1287,7 +1292,7 @@
             head("刮削记录", btn("refresh", "刷新")) +
             alert +
             section(
-              "共 " + total + " 条",
+              "共 " + total + " 条 · 已解决 " + (c.resolved || 0) + " 条",
               '<div class="actions">' +
                 (offset ? btn("prev", "上一页") : "") +
                 (offset + 50 < total ? btn("next", "下一页") : "") +
@@ -1778,7 +1783,7 @@
           [
             "failure",
             "失败目录 B",
-            "重试成功后只移除本服务创建的对应失败链接。",
+            "可在文件去重中设置成功后清理同内容失败链接。",
           ],
           [
             "source",

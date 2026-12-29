@@ -7,9 +7,9 @@ if __package__:
 else:
     import options as opt
 if __package__:
-    from . import features, dedup
+    from . import features, dedup, cleanup
 else:
-    import features, dedup
+    import features, dedup, cleanup
 import contextlib
 import hmac
 import http.server
@@ -74,6 +74,7 @@ def initialize():
         CREATE INDEX IF NOT EXISTS by_status ON jobs(status,id);
         """)
         dedup.initialize(db)
+        cleanup.initialize(db)
         db.execute("INSERT OR IGNORE INTO settings VALUES(1,?)", (json.dumps(DEFAULT),))
         db.execute("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)")
         if not db.execute("SELECT 1 FROM migrations WHERE name='catalog42'").fetchone():
@@ -280,7 +281,10 @@ def scan(manual=False):
                 )
         for r in db.execute("SELECT * FROM jobs WHERE status IN ('waiting','queued')").fetchall():
             if k != r["config"] or (r["source"], r["signature"]) not in found:
-                db.execute("DELETE FROM jobs WHERE id=?", (r["id"],))
+                if db.execute("SELECT 1 FROM retries WHERE job=? AND at IS NULL", (r["id"],)).fetchone():
+                    db.execute("UPDATE jobs SET status='failed' WHERE id=?", (r["id"],))
+                else:
+                    db.execute("DELETE FROM jobs WHERE id=?", (r["id"],))
             elif r["status"] == "waiting" and now - r["changed"] >= cfg["stable"]:
                 db.execute(
                     "UPDATE jobs SET status='queued',changed=? WHERE id=?",
@@ -349,18 +353,11 @@ def place(row, cfg, runner=scrape):
     def same(p):
         return not p.is_symlink() and p.is_file() and p.samefile(src)
 
-    def clear_failed():
-        if row["result"] == str(bad) and same(bad):
-            bad.unlink()
-            with contextlib.suppress(OSError):
-                bad.parent.rmdir()
-
     if (
         options["folder_template"] == options["output_template"] == "{source}"
         and same(good)
         and any(good.parent.glob("*.nfo"))
     ):
-        clear_failed()
         return "success", str(good), "目标已存在，已核对硬链接"
     if options["dedup_enabled"]:
         match = dedup.find(database, signature, row, Path(cfg["success"]), options)
@@ -371,7 +368,6 @@ def place(row, cfg, runner=scrape):
                 if options["dedup_archive"]:
                     match["archive"] = dedup.archive(MEDIA, src, row["id"])
                 check()
-                clear_failed()
                 return "duplicate", match["result"], f"与成功记录 #{match['original']} 内容一致，已跳过刮削"
     staging = MEDIA / ".mdcx-tmp"
     if staging.resolve() != staging:
@@ -446,10 +442,8 @@ def place(row, cfg, runner=scrape):
                 old, msg = features.compare(src, Path(work), a, options, previous)
                 note += " · " + msg if msg else ""
                 if old is False:
-                    clear_failed()
                     return "success", "", note
             note += features.publish(Path(work), dest, old, a, options)
-            clear_failed()
         else:
             if not options["send_failed"]:
                 return "failed", "", note
@@ -490,6 +484,11 @@ def process_one(runner=scrape):
         status, result, note = place(row, cfg, runner)
     except Exception as e:
         status, result, note = "error", row["result"], str(e)[:350]
+    settings = {**opt.CUSTOM, **cfg["options"]}
+    try:
+        cleanup.resolve(sys.modules[__name__], row, cfg, settings, status, result)
+    except Exception as exc:
+        note += f" · 失败链接清理异常 {exc}"
     with database() as db:
         db.execute(
             "UPDATE jobs SET status=?,result=?,note=?,changed=? WHERE id=?",
@@ -497,7 +496,6 @@ def process_one(runner=scrape):
         )
         dedup.finish(db, row, status, result, cfg.get("_match"))
         log(db, row["source"] + " · " + note + " " + result)
-    settings = {**opt.CUSTOM, **cfg["options"]}
     if settings["telegram_enabled"] or settings["webhook_enabled"]:
         failures = features.notify(settings, row["source"], status, result, note)
         if failures:
@@ -562,6 +560,8 @@ def change(data):
                     db.execute("DELETE FROM probes WHERE site=?", (name.split(".")[1],))
             db.execute("UPDATE settings SET value=?", (json.dumps(new),))
             if key(cfg) != key(new):
+                db.execute("""UPDATE jobs SET status='failed' WHERE status IN ('waiting','queued')
+                              AND id IN (SELECT job FROM retries WHERE at IS NULL)""")
                 db.execute("DELETE FROM jobs WHERE status IN ('waiting','queued')")
             scanning = False
             log(db, "保存设置 · " + ("监控已启用" if new["enabled"] else "监控已暂停"))
@@ -578,6 +578,7 @@ def change(data):
             scanning = True
             log(db, "单独刮削 #" + str(job["id"]))
         elif action == "retry":
+            cleanup.remember(db, int(data["id"]))
             count = db.execute(
                 "UPDATE jobs SET status='waiting',changed=? WHERE id=? AND status IN ('failed','error') AND config=?",
                 (time.time(), int(data["id"]), key(cfg)),
@@ -593,11 +594,12 @@ def change(data):
 
 def state(offset=0, duplicates=False):
     with database() as db:
+        show = overrides(db).get("show_resolved", True)
         jobs = [
             dict(r)
             for r in db.execute(
-                "SELECT id,source,status,changed,result,note FROM jobs ORDER BY changed DESC,id DESC LIMIT 50 OFFSET ?",
-                (offset,),
+                "SELECT * FROM job_history WHERE ? OR status!='resolved' ORDER BY changed DESC,id DESC LIMIT 50 OFFSET ?",
+                (show, offset),
             )
         ]
         active = [
@@ -606,7 +608,9 @@ def state(offset=0, duplicates=False):
                 "SELECT id,source,status,changed,result,note FROM jobs WHERE status IN ('running','waiting','queued') ORDER BY status='running' DESC,id LIMIT 50"
             )
         ]
-        counts = dict(db.execute("SELECT status,count(*) FROM jobs GROUP BY status"))
+        counts = dict(
+            db.execute("SELECT status,count(*) FROM job_history WHERE ? OR status!='resolved' GROUP BY status", (show,))
+        )
         events = [dict(r) for r in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 120")]
         week = db.execute(
             "SELECT count(*) FROM jobs WHERE status='success' AND changed>?",

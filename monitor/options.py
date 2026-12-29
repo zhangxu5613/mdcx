@@ -412,6 +412,9 @@ field(
 for k, v in ACTOR_FLAGS.items():
     field("actress", k, v)
 CUSTOM.update(
+    cleanup_failed=True,
+    cleanup_empty=True,
+    show_resolved=True,
     dedup_enabled=True,
     dedup_inode=True,
     dedup_sample=True,
@@ -444,6 +447,14 @@ field(
     "检测相似画面（实验）",
     help="用 FFmpeg 比较时长和三帧画面，可能较慢。只提示人工核对，仍正常刮削。",
 )
+field(
+    "dedup",
+    "cleanup_failed",
+    "成功后清理同内容失败硬链接",
+    help="仅清理 B 内本服务记录的硬链接。独立副本必须完整校验 SHA-256，关闭重复检测也会执行此校验。",
+)
+field("dedup", "cleanup_empty", "清理失败目录中的空文件夹", help="清理链接后逐层移除空目录，保留 B 根目录和非空目录。")
+field("dedup", "show_resolved", "显示已解决的历史失败记录", help="关闭只隐藏已解决记录，仍保留历史和关联的成功任务。")
 SECRETS = {f["key"] for f in FIELDS if f["kind"] == "secret"}
 VIRTUAL = {"auto_photo", "write_nfo", *ACTOR_FLAGS}
 
