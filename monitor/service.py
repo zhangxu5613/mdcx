@@ -424,6 +424,7 @@ def process_one(runner=scrape):
         cfg = config(db)
         cfg["options"] = overrides(db)
         raw = json.loads(profile().read_text())
+        cfg["options"].setdefault("tpdb_hash", "theporndb_no_hash" not in raw.get("switch_on", []))
         for field in ("download_files", "pic_simple_name"):
             if field in raw:
                 cfg["options"].setdefault(field, raw[field])
@@ -503,6 +504,14 @@ def change(data):
             directories(new, overrides(db))
             if set(data.get("options", {})).intersection({"proxy", "use_proxy", "timeout"}):
                 db.execute("DELETE FROM probes")
+            for credential, site in [
+                ("stashdb_key", "stashdb"),
+                ("tmdb_key", "tmdb"),
+                ("theporndb_api_token", "actor_tpdb"),
+                ("theporndb_api_token", "theporndb"),
+            ]:
+                if credential in data.get("options", {}) or credential in data.get("reset", []):
+                    db.execute("DELETE FROM probes WHERE site=?", (site,))
             for site in data.get("options", {}).get("rules", {}):
                 db.execute("DELETE FROM probes WHERE site=?", (site,))
             for name in data.get("options", {}):
@@ -621,10 +630,10 @@ def preview(data, cfg):
         msg = "HTTP " + str(exc.response.status_code)
     except httpx.TimeoutException:
         msg = "连接超时"
-    except httpx.RequestError:
+    except (httpx.RequestError, OSError):
         msg = "网络连接失败"
     except ValueError as exc:
-        msg = str(exc) if str(exc).startswith("请先") else "站点响应无法解析"
+        msg = str(exc) if str(exc).startswith(("请先", "DNS 非公网地址", "StashDB 查询失败")) else "站点响应无法解析"
     except Exception:
         msg = "站点响应无法解析"
     finally:

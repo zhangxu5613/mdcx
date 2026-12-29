@@ -23,7 +23,7 @@ def run(video, profile, scratch, overrides=None):
 
     opts = {**CUSTOM, **(overrides or {})}
     catalog.POLICIES = opts["rules"]
-    catalog.KEYS = {"stashdb_key": opts["stashdb_key"], "tmdb_key": opts["tmdb_key"]}
+    catalog.KEYS = {"stash_hash": opts["stash_hash"], "stashdb_key": opts["stashdb_key"], "tmdb_key": opts["tmdb_key"]}
 
     cfg = merge(json.loads(profile.read_text()), overrides or {})
     cfg.update(
@@ -43,6 +43,10 @@ def run(video, profile, scratch, overrides=None):
         no_escape=[],
         file_size=0,
     )
+    if "tpdb_hash" in (overrides or {}):
+        cfg["switch_on"] = [x for x in cfg["switch_on"] if x != "theporndb_no_hash"]
+        if not opts["tpdb_hash"]:
+            cfg["switch_on"].append("theporndb_no_hash")
     cfg["switch_on"] = [
         s
         for s in cfg["switch_on"]

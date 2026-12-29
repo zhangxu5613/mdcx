@@ -70,11 +70,20 @@ class Network:
         custom = (cfg.get("site_configs", {}).get(site, {}) or {}).get("custom_url")
         self.base = (custom or "https://" + (MOVIES | ACTORS)[site]).rstrip("/")
         self.rule = policy(site)
+        self.checked_host = False
 
     def __call__(self, path, **kw):
         url = urljoin(self.base + "/", path)
         if urlsplit(url)[:2] != urlsplit(self.base)[:2]:
             raise ValueError("详情链接跨站")
+        if not self.checked_host and not client_kwargs(self.cfg, self.site)["proxy"]:
+            import ipaddress, socket
+
+            for entry in socket.getaddrinfo(urlsplit(url).hostname, None, type=socket.SOCK_STREAM):
+                ip = ipaddress.ip_address(entry[4][0])
+                if not ip.is_global or ip.is_multicast:
+                    raise ValueError("DNS 非公网地址")
+            self.checked_host = True
         headers = {
             "User-Agent": self.rule.get("ua") or "MDCx/1.0 (https://github.com/zhangxu5613/mdcx)",
             **kw.pop("headers", {}),
@@ -153,7 +162,10 @@ def absolute(base, url):
 def html_movie(net, code):
     site = net.site
     q = quote(code, safe="")
-    if site == "carib":
+    xid = re.fullmatch(r"(?:XCHINA|XHS)[-_]([A-Za-z0-9]{5,40})", code, re.I)
+    if site == "xiao_huang_shu" and xid:
+        path = "/video/id-" + xid[1] + ".html"
+    elif site == "carib":
         if not re.fullmatch(r"\d{6}-\d{3,4}", code):
             return {}
         path = f"/moviepages/{q}/index.html"
@@ -232,7 +244,7 @@ def html_movie(net, code):
     )
     if not title or re.search("captcha|just a moment|not found|404 error|access denied", title, re.I):
         return {}
-    if not any(
+    if not (site == "xiao_huang_shu" and xid and urlsplit(url).path == path) and not any(
         match(code, x)
         for x in [title, meta.get("sku", ""), *doc.xpath("//span/text()|//p/text()|//dd/text()|//strong/text()")]
     ):
@@ -336,13 +348,27 @@ def stash(net, code):
     key = net.cfg.get("stashdb_key")
     if not key:
         raise ValueError("请先配置 StashDB API Key")
-    body = net("/graphql", headers={"ApiKey": key}, json={"query": STASH_QUERY, "variables": {"q": code}}).json()
-    if body.get("errors"):
-        raise ValueError("StashDB 查询失败，请检查 API Key 和权限")
-    rows = body["data"]["searchScenes"]["scenes"]
-    exact = [
-        x for x in rows if norm(x.get("code") or "") == norm(code) or match(code, x.get("title")) or x.get("id") == code
-    ]
+    exact = []
+    if file_hash := net.cfg.get("oshash"):
+        query = """query Match($f:[[FingerprintQueryInput!]!]!){findScenesBySceneFingerprints(fingerprints:$f){id title code release_date details duration director studio{name} performers{performer{name}} tags{name} images{url}}}"""
+        body = net(
+            "/graphql",
+            headers={"ApiKey": key},
+            json={"query": query, "variables": {"f": [[{"hash": file_hash, "algorithm": "OSHASH"}]]}},
+        ).json()
+        found = (body.get("data") or {}).get("findScenesBySceneFingerprints") or []
+        if found and len(found[0]) == 1:
+            exact = found[0]
+    if not exact:
+        body = net("/graphql", headers={"ApiKey": key}, json={"query": STASH_QUERY, "variables": {"q": code}}).json()
+        if body.get("errors"):
+            raise ValueError("StashDB 查询失败，请检查 API Key 和权限")
+        rows = body["data"]["searchScenes"]["scenes"]
+        exact = [
+            x
+            for x in rows
+            if norm(x.get("code") or "") == norm(code) or match(code, x.get("title")) or x.get("id") == code
+        ]
     if len(exact) != 1:
         return {}
     x = exact[0]
@@ -361,7 +387,7 @@ def stash(net, code):
 
 
 def movie(net, code):
-    if not code or len(code) > 110 or not re.fullmatch(r"[\w .-]+", code):
+    if not norm(code) or len(code) > 110 or not re.fullmatch(r"[\w .-]+", code):
         raise ValueError("无效番号")
     result = {"avsox": javu, "stashdb": stash, "hbox_jp": hbox}.get(net.site, html_movie)(net, code.strip())
     if not result.get("title"):
@@ -380,6 +406,13 @@ def crawler(site):
 
         cfg = manager.config.model_dump(mode="json")
         cfg.update(KEYS)
+        if site == "stashdb" and cfg.get("stash_hash") and kwargs.get("file_path"):
+            from pathlib import Path
+            import oshash
+
+            path = Path(kwargs["file_path"])
+            if path.is_file() and path.stat().st_size >= 131072:
+                cfg["oshash"] = await asyncio.to_thread(oshash.oshash, str(path))
         net = Network(site, cfg)
         obj = await asyncio.to_thread(movie, net, number)
         return {site: {"jp": obj}}

@@ -86,6 +86,20 @@ class CatalogTests(unittest.TestCase):
         src = Source("stashdb", {"data": {"searchScenes": {"scenes": [obj]}}})
         self.assertFalse(c.movie(src, "TEST-002"))
 
+    def test_stash_fingerprint(self):
+        src = Source(
+            "stashdb",
+            {"data": {"findScenesBySceneFingerprints": [[{"title": "movie", "id": "123", "performers": []}]]}},
+        )
+        src.cfg["oshash"] = "0123456789abcdef"
+        self.assertEqual(c.movie(src, "TEST-123")["title"], "movie")
+        self.assertEqual(src.calls[0][1]["json"]["variables"]["f"][0][0]["algorithm"], "OSHASH")
+
+    def test_xchina_direct(self):
+        src = Source("xiao_huang_shu", "<h1>Movie</h1>")
+        self.assertEqual(c.movie(src, "XHS-abc123")["title"], "Movie")
+        self.assertEqual(src.calls[0][0], "/video/id-abc123.html")
+
     def test_tmdb(self):
         src = Source(
             "tmdb",

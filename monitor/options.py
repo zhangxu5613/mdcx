@@ -356,6 +356,8 @@ field("webhook", "notify_timeout", "通知超时（秒）", "number", [1, 120])
 
 CUSTOM.update(
     stashdb_key="",
+    stash_hash=False,
+    tpdb_hash=False,
     tmdb_key="",
     enrich_actors=False,
     actor_limit=5,
@@ -366,6 +368,8 @@ CUSTOM.update(
     category_words=[],
     path_words=[],
 )
+field("providers", "stash_hash", "使用本地文件指纹", help="向 StashDB 发送 OSHASH 指纹，未命中再按番号查询。")
+field("providers", "tpdb_hash", "使用本地文件指纹", help="允许 ThePornDB 按本地影片的 OSHASH 指纹查询。")
 field("providers", "stashdb_key", "StashDB API Key", "secret")
 field(
     "providers",
@@ -467,6 +471,7 @@ def public(profile, opts):
     d = merge(profile, opts)
     d.update({**CUSTOM, **{k: v for k, v in opts.items() if k in CUSTOM}})
     d.update(
+        tpdb_hash=opts.get("tpdb_hash", "theporndb_no_hash" not in d.get("switch_on", [])),
         write_nfo=opts.get("write_nfo", True),
         auto_photo="actor_photo_auto" in d["emby_on"],
     )

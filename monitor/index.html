@@ -1362,7 +1362,7 @@
         const secret = (key, label) =>
           `<label>${label}<input data-option="${key}" type="password" autocomplete="new-password" placeholder="${r[key] ? "已配置 · 留空保留" : "未配置"}"></label>${r[key] ? '<label><input type="checkbox" data-clear="' + key + '"> 清除已保存的值</label>' : ""}`;
         return `<div data-station="${id}" class="station">
- ${supports ? `<div class="lookup"><strong>实际查询</strong><div class="actions"><input type="text" placeholder="${person ? "演员姓名" : id === "hbox_jp" ? "HBOX-内容编号" : "输入番号"}" maxlength="100" aria-label="${person ? "演员姓名" : "影片番号"}"><button type="button" data-lookup>查询</button></div><div role="status" class="hint">使用已保存的设置，仅查询元数据。</div></div>` : ""}
+ ${supports ? `<div class="lookup"><strong>实际查询</strong><div class="actions"><input type="text" placeholder="${person ? "演员姓名" : id === "hbox_jp" ? "HBOX-内容编号" : id === "xiao_huang_shu" ? "番号或 XHS-视频ID" : "输入番号"}" maxlength="100" aria-label="${person ? "演员姓名" : "影片番号"}"><button type="button" data-lookup>查询</button></div><div role="status" class="hint">使用已保存的设置，仅查询元数据。</div></div>` : ""}
  ${person ? `<label><input data-option="direct" type="checkbox" ${r.direct ? "checked" : ""}> 不使用全局代理</label>` : ""}
  ${
    !person || supports
@@ -1474,6 +1474,14 @@
             if (!skip.includes(b.dataset.actor)) await b.onclick();
           batch.disabled = false;
         };
+        for (const [site, id] of [
+          ["stashdb", "stash_hash"],
+          ["theporndb", "tpdb_hash"],
+        ]) {
+          document
+            .querySelector('[data-station="' + site + '"]')
+            .prepend($("opt-" + id).closest(".field"));
+        }
         for (const id of ["stashdb_key", "tmdb_key", "theporndb_api_token"]) {
           const key = {
             stashdb_key: "stashdb",
@@ -1517,6 +1525,12 @@
       }
       function wireSites(o) {
         const cards = [...document.querySelectorAll(".provider[data-site]")];
+        cards.sort(
+          (a, b) =>
+            Number(o.added.includes(b.dataset.site)) -
+            Number(o.added.includes(a.dataset.site)),
+        );
+        for (const card of cards) card.parentNode.append(card);
         for (const b of document.querySelectorAll("[data-actor]")) {
           const id = b.dataset.actor;
           const show = (r) => {
@@ -1725,6 +1739,8 @@
               "scrape_like",
               "website_single",
               "stashdb_key",
+              "stash_hash",
+              "tpdb_hash",
               "category_words",
               "category_first",
               "status_minutes",
