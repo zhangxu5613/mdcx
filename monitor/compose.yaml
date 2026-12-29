@@ -1,6 +1,6 @@
 services:
   monitor:
-    image: zhangxu5613/mdcx:monitor-chromium
+    image: zhangxu5613/mdcx:monitor-video
     container_name: mdcx-monitor
     restart: unless-stopped
     init: true

@@ -411,6 +411,39 @@ field(
 )
 for k, v in ACTOR_FLAGS.items():
     field("actress", k, v)
+CUSTOM.update(
+    dedup_enabled=True,
+    dedup_inode=True,
+    dedup_sample=True,
+    dedup_full=True,
+    dedup_skip=True,
+    dedup_archive=False,
+    dedup_visual=False,
+    dedup_threads=1,
+)
+field(
+    "dedup",
+    "dedup_enabled",
+    "开启重复检测",
+    help="在新任务刮削前比对当前目录配置下仍有效的成功记录。失败记录不参与拦截。",
+)
+field("dedup", "dedup_inode", "识别同一文件的硬链接", help="设备和 inode 相同即可确认，改名后也能识别。")
+field("dedup", "dedup_sample", "分段快速筛选", help="同大小文件各读取开头、中间、结尾最多 1 MiB。")
+field("dedup", "dedup_full", "完整 SHA-256 校验", help="关闭后，仅凭分段相同不会跳过刮削。")
+field("dedup", "dedup_threads", "哈希读取并发数", "number", [1, 2], "机械硬盘建议 1，设为 2 可同时读取两个文件。")
+field("dedup", "dedup_skip", "跳过已确认的重复文件", help="关闭后记录匹配关系并继续刮削。")
+field(
+    "dedup",
+    "dedup_archive",
+    "为跳过的文件额外创建硬链接",
+    help="归档到 /media/.mdcx-duplicates/任务编号/，不扫描该目录。",
+)
+field(
+    "dedup",
+    "dedup_visual",
+    "检测相似画面（实验）",
+    help="用 FFmpeg 比较时长和三帧画面，可能较慢。只提示人工核对，仍正常刮削。",
+)
 SECRETS = {f["key"] for f in FIELDS if f["kind"] == "secret"}
 VIRTUAL = {"auto_photo", "write_nfo", *ACTOR_FLAGS}
 

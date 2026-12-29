@@ -7,9 +7,9 @@ if __package__:
 else:
     import options as opt
 if __package__:
-    from . import features
+    from . import features, dedup
 else:
-    import features
+    import features, dedup
 import contextlib
 import hmac
 import http.server
@@ -73,6 +73,7 @@ def initialize():
         CREATE TABLE IF NOT EXISTS events(at REAL, message TEXT);
         CREATE INDEX IF NOT EXISTS by_status ON jobs(status,id);
         """)
+        dedup.initialize(db)
         db.execute("INSERT OR IGNORE INTO settings VALUES(1,?)", (json.dumps(DEFAULT),))
         db.execute("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)")
         if not db.execute("SELECT 1 FROM migrations WHERE name='catalog42'").fetchone():
@@ -154,7 +155,7 @@ def submounts():
 
 
 def exclusions(cfg):
-    return {Path(cfg["success"]), Path(cfg["failure"]), MEDIA / ".mdcx-tmp"}
+    return {Path(cfg["success"]), Path(cfg["failure"]), MEDIA / ".mdcx-tmp", MEDIA / ".mdcx-duplicates"}
 
 
 def paths(cfg):
@@ -361,6 +362,17 @@ def place(row, cfg, runner=scrape):
     ):
         clear_failed()
         return "success", str(good), "目标已存在，已核对硬链接"
+    if options["dedup_enabled"]:
+        match = dedup.find(database, signature, row, Path(cfg["success"]), options)
+        check()
+        if match:
+            cfg["_match"] = match
+            if options["dedup_skip"] and match["method"] in ("inode", "sha256"):
+                if options["dedup_archive"]:
+                    match["archive"] = dedup.archive(MEDIA, src, row["id"])
+                check()
+                clear_failed()
+                return "duplicate", match["result"], f"与成功记录 #{match['original']} 内容一致，已跳过刮削"
     staging = MEDIA / ".mdcx-tmp"
     if staging.resolve() != staging:
         raise ValueError("临时目录不可为软链接")
@@ -483,6 +495,7 @@ def process_one(runner=scrape):
             "UPDATE jobs SET status=?,result=?,note=?,changed=? WHERE id=?",
             (status, result, note, time.time(), row["id"]),
         )
+        dedup.finish(db, row, status, result, cfg.get("_match"))
         log(db, row["source"] + " · " + note + " " + result)
     settings = {**opt.CUSTOM, **cfg["options"]}
     if settings["telegram_enabled"] or settings["webhook_enabled"]:
@@ -552,6 +565,18 @@ def change(data):
                 db.execute("DELETE FROM jobs WHERE status IN ('waiting','queued')")
             scanning = False
             log(db, "保存设置 · " + ("监控已启用" if new["enabled"] else "监控已暂停"))
+        elif action == "rescrape":
+            job = db.execute(
+                "SELECT * FROM jobs WHERE id=? AND config=? AND status='duplicate'", (int(data["id"]), key(cfg))
+            ).fetchone()
+            if not job or not Path(job["source"]).is_file() or signature(Path(job["source"])) != job["signature"]:
+                raise ValueError("源文件或配置已变化，请重新扫描")
+            db.execute("UPDATE matches SET bypass=1 WHERE job=?", (job["id"],))
+            db.execute(
+                "UPDATE jobs SET status='waiting',changed=?,result='',note='' WHERE id=?", (time.time(), job["id"])
+            )
+            scanning = True
+            log(db, "单独刮削 #" + str(job["id"]))
         elif action == "retry":
             count = db.execute(
                 "UPDATE jobs SET status='waiting',changed=? WHERE id=? AND status IN ('failed','error') AND config=?",
@@ -566,7 +591,7 @@ def change(data):
     wake.set()
 
 
-def state(offset=0):
+def state(offset=0, duplicates=False):
     with database() as db:
         jobs = [
             dict(r)
@@ -592,6 +617,7 @@ def state(offset=0):
             cfg=config(db),
             interval=overrides(db).get("interval", 4),
             refresh=overrides(db).get("refresh_seconds", 6),
+            duplicates=dedup.listing(db, offset) if duplicates else None,
             jobs=jobs,
             active=active,
             counts=counts,
@@ -704,8 +730,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply({"error": "配置加载失败，请检查当前的桌面 JSON 配置"}, 400)
         elif self.path == "/health":
             self.reply({"ok": True})
-        elif re.fullmatch(r"/state(?:\?offset=\d{1,7})?", self.path):
-            self.reply(state(int(self.path.split("=")[-1]) if "=" in self.path else 0))
+        elif re.fullmatch(r"/state(?:\?offset=\d{1,7}(?:&duplicates)?)?", self.path):
+            self.reply(
+                state(
+                    int(self.path.split("=")[-1].split("&")[0]) if "=" in self.path else 0,
+                    self.path.endswith("&duplicates"),
+                )
+            )
         else:
             self.reply({}, 404)
 
