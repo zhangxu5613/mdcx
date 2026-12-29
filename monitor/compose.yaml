@@ -1,0 +1,25 @@
+services:
+  monitor:
+    image: mdcx-new:4bea3e3
+    container_name: mdcx-monitor
+    restart: unless-stopped
+    init: true
+    command: ["sh", "/app/monitor/launch.sh"]
+    user: "1000:1001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 540m
+    tmpfs:
+      - /tmp:mode=1777,size=128m
+    volumes:
+      - ./:/app/monitor:ro
+      - ../config:/profile:ro
+      - ../media:/media
+      - ../monitor-data:/state
+      - /var/run-mdcx:/socket
+    healthcheck:
+      test: ["CMD","python","-c","import socket;s=socket.socket(socket.AF_UNIX);s.connect('/socket/monitor.sock');s.sendall(b'GET /health HTTP/1.0\\r\\n\\r\\n');assert b'200 OK' in s.recv(200)"]
+      interval: 20s
+      timeout: 5s
+      start_period: 10s

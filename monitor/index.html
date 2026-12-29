@@ -1,0 +1,965 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>MDCx · 媒体管理</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        --bg: #f4f4f5;
+        --paper: #fff;
+        --fg: #18181b;
+        --sub: #71717a;
+        --line: #e4e4e7;
+        --shade: #f0f0f2;
+        --green: #047857;
+        --mint: #d1fae5;
+        --red: #c52232;
+        --rose: #ffe4e6;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft Yahei",
+          sans-serif;
+        margin: 0;
+      }
+      body.dark {
+        color-scheme: dark;
+        --bg: #151517;
+        --paper: #1e1e21;
+        --fg: #fafafa;
+        --sub: #aaaab2;
+        --line: #38383e;
+        --shade: #313137;
+        --green: #6ee7b7;
+        --mint: #153e34;
+        --red: #fda4af;
+        --rose: #49212c;
+      }
+      button,
+      input,
+      a {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      a {
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        justify-content: center;
+        font-weight: 550;
+        white-space: nowrap;
+      }
+      button,
+      .btn,
+      input {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--paper);
+        padding: 7px 12px;
+        font-size: 13px;
+        min-height: 36px;
+        box-shadow: 0 1px 2px #00000008;
+      }
+      button:hover,
+      .btn:hover,
+      nav a:hover {
+        background: var(--shade);
+      }
+      .primary {
+        background: var(--fg);
+        color: var(--paper);
+        border-color: var(--fg);
+      }
+      .primary:hover {
+        background: var(--fg);
+        opacity: 0.8;
+      }
+      svg {
+        width: 17px;
+        height: 17px;
+        stroke: currentColor;
+        stroke-width: 1.9;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+        fill: none;
+        flex: none;
+      }
+      aside {
+        width: 255px;
+        position: fixed;
+        inset: 0 auto 0 0;
+        display: flex;
+        flex-direction: column;
+        padding: 21px 16px 12px;
+        overflow: auto;
+      }
+      .brand,
+      .row,
+      .actions,
+      .metric {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .brand {
+        font-weight: 650;
+        padding: 0 6px 14px;
+        font-size: 15px;
+      }
+      .logo {
+        display: grid;
+        place-items: center;
+        background: #19191b;
+        color: white;
+        border-radius: 6px;
+        width: 24px;
+        height: 24px;
+      }
+      .logo svg {
+        width: 20px;
+        height: 20px;
+      }
+      .row {
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      .actions {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .search {
+        justify-content: flex-start;
+        width: 100%;
+        color: var(--sub);
+        height: 32px;
+        min-height: 32px;
+        font-size: 12px;
+        font-weight: 400;
+      }
+      .search svg {
+        width: 14px;
+      }
+      kbd {
+        margin-left: auto;
+        font: 11px monospace;
+      }
+      nav {
+        margin: 16px -16px 0;
+        border-top: 1px solid var(--line);
+        padding: 15px 16px;
+      }
+      nav a {
+        height: 38px;
+        display: flex;
+        justify-content: flex-start;
+        padding: 0 9px;
+        gap: 14px;
+        position: relative;
+        border-radius: 6px;
+      }
+      nav svg {
+        color: var(--sub);
+      }
+      nav a.on svg {
+        color: var(--fg);
+      }
+      nav .on:before {
+        content: "";
+        position: absolute;
+        left: -16px;
+        height: 20px;
+        width: 2px;
+        background: var(--fg);
+      }
+      small,
+      .sub,
+      footer {
+        color: var(--sub);
+        font-size: 12px;
+      }
+      nav small {
+        display: block;
+        margin: 27px 9px 8px;
+        font-weight: 550;
+      }
+      .bottom {
+        margin-top: auto;
+      }
+      .bottom button {
+        background: none;
+        border: none;
+        box-shadow: none;
+        width: 100%;
+        justify-content: flex-start;
+        font-size: 14px;
+        gap: 13px;
+      }
+      footer {
+        margin-top: 12px;
+        padding: 15px 8px 2px;
+        border-top: 1px solid var(--line);
+      }
+      main {
+        margin: 7px 7px 7px 255px;
+        min-height: calc(100vh - 14px);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--paper);
+        padding: 40px;
+      }
+      .wrap {
+        max-width: 1250px;
+        margin: auto;
+      }
+      h1 {
+        font-size: 21px;
+        margin: 0;
+        letter-spacing: -0.4px;
+      }
+      h2,
+      h3 {
+        font-size: 14px;
+        margin: 0;
+        font-weight: 600;
+      }
+      .section {
+        margin: 36px 0 16px;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        column-gap: 32px;
+      }
+      .tile {
+        border-top: 1px solid var(--line);
+        padding: 25px 0 31px;
+        min-width: 0;
+      }
+      .metric {
+        font-size: 24px;
+        font-weight: 600;
+        margin: 12px 0;
+        line-height: 1.4;
+      }
+      .metric span {
+        color: var(--sub);
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .tags {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+      }
+      .tag {
+        display: inline-block;
+        font-size: 12px;
+        background: var(--shade);
+        padding: 3px 7px;
+        border-radius: 5px;
+        white-space: nowrap;
+      }
+      .success {
+        background: var(--mint);
+        color: var(--green);
+      }
+      .failed,
+      .error {
+        background: var(--rose);
+        color: var(--red);
+      }
+      .text {
+        border: 0;
+        background: none;
+        padding: 0;
+        box-shadow: none;
+        font-size: 13px;
+        min-height: 0;
+      }
+      .empty {
+        display: grid;
+        justify-items: center;
+        align-content: center;
+        text-align: center;
+        border: 1px dashed var(--line);
+        border-radius: 10px;
+        padding: 46px 16px;
+        min-height: 220px;
+      }
+      .empty p {
+        margin: 8px 0 17px;
+        color: var(--sub);
+        max-width: 330px;
+      }
+      .truncate {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        display: block;
+      }
+      .item {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        border-top: 1px solid var(--line);
+        padding: 16px 0;
+      }
+      .item > div {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .item small {
+        display: block;
+        margin-top: 4px;
+      }
+      .item time {
+        font-size: 12px;
+        color: var(--sub);
+      }
+      form {
+        max-width: 720px;
+      }
+      label {
+        display: block;
+        font-weight: 550;
+        margin: 21px 0 6px;
+      }
+      input:not([type="checkbox"]) {
+        display: block;
+        width: 100%;
+        height: 40px;
+        font-family: ui-monospace, monospace;
+      }
+      input[type="checkbox"] {
+        accent-color: var(--fg);
+        min-height: 0;
+        vertical-align: middle;
+        width: 17px;
+        height: 17px;
+        margin: 0 8px 2px 0;
+      }
+      .hint {
+        color: var(--sub);
+        margin: 8px 0 20px;
+        font-size: 13px;
+      }
+      .note {
+        border-radius: 8px;
+        padding: 12px 16px;
+        margin: 20px 0;
+        overflow-wrap: anywhere;
+      }
+      dialog {
+        width: min(500px, 95vw);
+        background: var(--paper);
+        color: var(--fg);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+      }
+      dialog::backdrop {
+        background: #0005;
+      }
+      dialog a {
+        display: flex;
+        justify-content: flex-start;
+        padding: 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      #toast {
+        position: fixed;
+        bottom: 25px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--fg);
+        color: var(--paper);
+        padding: 10px 16px;
+        border-radius: 8px;
+        max-width: 95vw;
+      }
+      .mobile {
+        display: none;
+      }
+      iframe {
+        width: 100%;
+        height: calc(100vh - 155px);
+        border: 0;
+        margin-top: 16px;
+        border-radius: 8px;
+      }
+      @media (max-width: 900px) {
+        aside {
+          width: 200px;
+        }
+        main {
+          margin-left: 200px;
+          padding: 25px;
+        }
+        .stats {
+          column-gap: 18px;
+        }
+      }
+      @media (max-width: 740px) {
+        aside {
+          display: none;
+          width: 245px;
+          background: var(--bg);
+          z-index: 3;
+          box-shadow: 0 0 0 100vw #0004;
+        }
+        body.open aside {
+          display: flex;
+        }
+        main {
+          margin: 0;
+          border: none;
+          border-radius: 0;
+          padding: 17px;
+          min-height: 100vh;
+        }
+        .mobile {
+          display: flex;
+          margin-bottom: 20px;
+        }
+        .actions button {
+          font-size: 12px;
+          padding: 6px 9px;
+        }
+        .stats {
+          column-gap: 15px;
+        }
+        .tile {
+          padding: 18px 0;
+        }
+        .section {
+          margin-top: 24px;
+        }
+        .item {
+          gap: 8px;
+        }
+        .item time {
+          display: none;
+        }
+        header {
+          gap: 14px;
+        }
+        .metric {
+          font-size: 21px;
+        }
+        .tags {
+          gap: 4px;
+        }
+        .tag {
+          padding: 3px 5px;
+        }
+        h1 {
+          font-size: 19px;
+        }
+        .tile .row a {
+          font-size: 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <div class="brand">
+        <span class="logo"
+          ><svg viewBox="0 0 24 24">
+            <path d="M4 18V6l8 10 8-10v12" stroke-width="3" />
+            <path
+              stroke="#ffb443"
+              stroke-width="3"
+              d="m10 6 2 2 2-2"
+            /></svg></span
+        >MDCx
+      </div>
+      <button class="search" id="search">搜索…<kbd>⌘ K</kbd></button>
+      <nav id="nav"></nav>
+      <div class="bottom">
+        <button id="theme"></button>
+        <footer class="row">
+          <span>4bea3e3</span><a href="#desktop">原版桌面 ↗</a>
+        </footer>
+      </div>
+    </aside>
+    <main>
+      <div class="mobile row">
+        <button id="menu">☰　MDCx</button><a href="#settings">设置</a>
+      </div>
+      <div class="wrap"><div id="view">正在加载…</div></div>
+    </main>
+    <dialog id="dialog">
+      <input id="query" placeholder="搜索页面或最近的文件" aria-label="搜索" />
+      <div id="matches"></div>
+    </dialog>
+    <div id="toast" hidden role="status"></div>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        esc = (v) =>
+          String(v ?? "").replace(
+            /[&<>"']/g,
+            (c) => "&#" + c.charCodeAt(0) + ";",
+          );
+      const icons = {
+        home: "M3 11 12 3l9 8v10h-6v-7H9v7H3Z",
+        task: "M10 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2ZM19 2v5m-2-2h4M19 16v5m-2-2h4",
+        history: "M12 3a9 9 0 1 0 .1 0M12 7v5l4 2",
+        files: "M3 7V4h7l3 3h8v13H3ZM3 10h18",
+        logs: "M5 3h11l4 4v14H5ZM9 11h7m-7 4h7",
+        settings:
+          "M12 3a9 9 0 1 0 .1 0M12 9a3 3 0 1 0 .1 0M12 1v3m0 16v3M1 12h3m16 0h3",
+        desktop: "M2 4h20v13H2Zm10 13v4m-5 0h10",
+        refresh: "M20 9a8 8 0 1 0 0 6M20 4v5h-5",
+        pause: "M8 5v14M16 5v14",
+        add: "M12 4v16M4 12h16",
+        theme: "M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z",
+        search: "M10 3a7 7 0 1 0 .1 0M15 15l6 6",
+      };
+      const icon = (k) =>
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
+        icons[k] +
+        '"/></svg>';
+      const pages = {
+        home: "主界面",
+        task: "手动任务",
+        history: "刮削记录",
+        files: "文件管理",
+        logs: "运行日志",
+        settings: "设置",
+        desktop: "原版桌面",
+      };
+      const labels = {
+        success: "成功",
+        failed: "失败",
+        waiting: "等待稳定",
+        queued: "排队中",
+        running: "刮削中",
+        error: "异常",
+      };
+      let data,
+        page,
+        offset = 0,
+        paused = false,
+        timer,
+        seq = 0;
+      const dt = (t) =>
+        t
+          ? new Date(t * 1000).toLocaleString("zh-CN", { hour12: false })
+          : "尚未扫描";
+      const btn = (action, text, cls = "") =>
+        '<button class="' +
+        cls +
+        '" data-act="' +
+        action +
+        '">' +
+        text +
+        "</button>";
+      function theme() {
+        const dark = localStorage.mdcxTheme == "dark";
+        document.body.classList.toggle("dark", dark);
+        $("theme").innerHTML =
+          icon("theme") +
+          '外观主题<span class="sub" style="margin-left:auto">' +
+          (dark ? "深色" : "浅色") +
+          "</span>";
+      }
+      $("theme").onclick = () => {
+        localStorage.mdcxTheme =
+          localStorage.mdcxTheme == "dark" ? "light" : "dark";
+        theme();
+      };
+      theme();
+      $("menu").onclick = () => document.body.classList.add("open");
+      $("search").insertAdjacentHTML("afterbegin", icon("search"));
+      function search() {
+        const q = $("query").value.toLowerCase();
+        $("matches").innerHTML =
+          Object.entries(pages)
+            .filter(([k, v]) => v.includes(q))
+            .map(([k, v]) => '<a href="#' + k + '">' + icon(k) + v + "</a>")
+            .join("") +
+          (data?.jobs || [])
+            .filter((j) => q && j.source.toLowerCase().includes(q))
+            .slice(0, 6)
+            .map((j) => '<a href="#history">' + esc(j.source) + "</a>")
+            .join("");
+      }
+      $("search").onclick = () => {
+        $("query").value = "";
+        search();
+        $("dialog").showModal();
+        $("query").focus();
+      };
+      $("query").oninput = search;
+      document.onkeydown = (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key == "k") {
+          e.preventDefault();
+          $("search").click();
+        }
+      };
+      function toast(t) {
+        $("toast").hidden = false;
+        $("toast").textContent = t;
+        clearTimeout(timer);
+        timer = setTimeout(() => ($("toast").hidden = true), 4500);
+      }
+      async function request(url, body) {
+        const r = await fetch(
+          url,
+          body
+            ? {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-MDCX": "1" },
+                body: JSON.stringify(body),
+              }
+            : { cache: "no-store" },
+        );
+        if (r.status == 401) throw Error("登录已失效，请刷新页面");
+        const d = await r.json();
+        if (!r.ok) throw Error(d.error || "操作失败");
+        return d;
+      }
+      function head(t, actions = "") {
+        return (
+          '<header class="row"><h1>' +
+          t +
+          '</h1><div class="actions">' +
+          actions +
+          "</div></header>"
+        );
+      }
+      function section(title, right = "") {
+        return (
+          '<div class="row section"><h2>' + title + "</h2>" + right + "</div>"
+        );
+      }
+      function tile(name, n, unit, info, right = "") {
+        return (
+          '<div class="tile"><div class="row"><h3>' +
+          name +
+          "</h3>" +
+          right +
+          '</div><div class="metric">' +
+          n +
+          "<span>" +
+          unit +
+          "</span></div>" +
+          info +
+          "</div>"
+        );
+      }
+      function rows(jobs) {
+        return (
+          jobs
+            .map(
+              (j) =>
+                '<div class="item"><span class="tag ' +
+                j.status +
+                '">' +
+                labels[j.status] +
+                "</span><div>" +
+                esc(j.source) +
+                "<small>" +
+                esc(j.result) +
+                " " +
+                esc(j.note) +
+                "</small></div><time>" +
+                dt(j.changed) +
+                "</time>" +
+                (["failed", "error"].includes(j.status)
+                  ? btn("retry" + j.id, "重试")
+                  : "") +
+                "</div>",
+            )
+            .join("") ||
+          '<div class="empty"><b>暂无刮削活动记录</b><p>将视频放入 ' +
+            esc(data.cfg.source) +
+            '，或手动扫描该目录。记录会显示在这里。</p><a class="btn" href="#task">前往手动任务</a></div>'
+        );
+      }
+      function render() {
+        const { counts: c, cfg: f, jobs, events } = data;
+        let html = "",
+          total = Object.values(c).reduce((a, b) => a + b, 0),
+          busy = c.running || 0;
+        const scan = btn("scan", icon("refresh") + "扫描目录", "primary");
+        const alert = data.warning
+          ? '<div class="note error">' + esc(data.warning) + "</div>"
+          : "";
+        if (page == "home") {
+          const h = new Date().getHours();
+          html =
+            head(
+              h < 6
+                ? "夜深了"
+                : h < 12
+                  ? "上午好"
+                  : h < 18
+                    ? "下午好"
+                    : "晚上好",
+              btn("pause", icon("pause") + (paused ? "恢复刷新" : "暂停刷新")) +
+                btn("refresh", icon("refresh") + "刷新") +
+                '<a class="btn primary" href="#task">' +
+                icon("add") +
+                "新建手动任务</a>",
+            ) +
+            alert +
+            section(
+              "运行状态",
+              "<small>" +
+                (paused ? "已暂停页面刷新" : "自动刷新 · 每 6 秒") +
+                "</small>",
+            ) +
+            '<div class="stats">' +
+            tile(
+              "刮削线程",
+              busy + "/1",
+              busy ? "运行中" : "空闲",
+              '<div class="tags"><span class="tag">队列 ' +
+                ((c.queued || 0) + (c.waiting || 0)) +
+                '</span><span class="tag success">成功 ' +
+                (c.success || 0) +
+                '</span><span class="tag failed">失败 ' +
+                (c.failed || 0) +
+                "</span></div>",
+            ) +
+            tile(
+              "目录监控",
+              data.warning ? "异常" : f.enabled ? "运行中" : "已暂停",
+              data.manual ? "手动扫描中" : f.enabled ? "每 4 秒检查" : "",
+              '<span class="sub truncate">' + esc(f.source) + "</span>",
+              '<a class="sub" href="#settings">配置 →</a>',
+            ) +
+            tile(
+              "入库记录",
+              data.week,
+              "近 7 日新增",
+              '<span class="sub">成功目录　' + esc(f.success) + "</span>",
+            ) +
+            tile(
+              "待处理记录",
+              (c.failed || 0) + (c.error || 0),
+              "失败或异常",
+              '<span class="sub">失败目录　' + esc(f.failure) + "</span>",
+              '<a class="sub" href="#history">查看记录 →</a>',
+            ) +
+            "</div>" +
+            section(
+              "最近活动",
+              '<div class="actions"><small>共 ' +
+                total +
+                ' 条　</small><a href="#history">查看全部 →</a></div>',
+            ) +
+            rows(jobs.slice(0, 7));
+        } else if (page == "history") {
+          html =
+            head("刮削记录", btn("refresh", "刷新")) +
+            alert +
+            section(
+              "共 " + total + " 条",
+              '<div class="actions">' +
+                (offset ? btn("prev", "上一页") : "") +
+                (offset + 50 < total ? btn("next", "下一页") : "") +
+                "</div>",
+            ) +
+            rows(jobs);
+        } else if (page == "task") {
+          html =
+            head("手动任务", scan) +
+            alert +
+            section("扫描当前监控目录", '<a href="#settings">修改目录 →</a>') +
+            "<p>" +
+            esc(f.source) +
+            '</p><p class="hint">递归检查新增或已变更的视频，已完成的任务会跳过。文件稳定 ' +
+            f.stable +
+            " 秒后开始刮削。失败的任务可在刮削记录中重试。</p><small>上次检查　" +
+            dt(data.last) +
+            "</small>" +
+            section("当前队列") +
+            rows(data.active).replace(
+              /<div class="empty">.*/,
+              '<div class="empty">暂无等待中的任务</div>',
+            );
+        } else if (page == "files") {
+          html =
+            head("文件管理", scan) +
+            section("目录映射", '<a href="#settings">设置 →</a>') +
+            ["source", "success", "failure"]
+              .map(
+                (k, i) =>
+                  '<div class="item">' +
+                  icon("files") +
+                  "<div>" +
+                  ["监控目录", "A · 成功硬链接与附属文件", "B · 失败硬链接"][
+                    i
+                  ] +
+                  "<small>" +
+                  esc(f[k]) +
+                  "</small></div></div>",
+              )
+              .join("") +
+            section("最近输出") +
+            rows(jobs.filter((j) => j.result));
+        } else if (page == "logs") {
+          html =
+            head("运行日志", btn("refresh", "刷新")) +
+            alert +
+            section("最近 120 条事件") +
+            (events
+              .map(
+                (e) =>
+                  '<div class="item"><small>' +
+                  dt(e.at) +
+                  "</small><div>" +
+                  esc(e.message) +
+                  "</div></div>",
+              )
+              .join("") || '<div class="empty">暂无日志</div>');
+        } else if (page == "settings") {
+          html =
+            head("设置") +
+            alert +
+            section("目录监控") +
+            '<form id="cfg"><label><input type="checkbox" name="enabled" ' +
+            (f.enabled ? "checked" : "") +
+            '>启用自动监控</label><p class="hint">每 4 秒递归检查文件。暂停监控时，正在运行的任务会继续完成。</p>' +
+            ["source", "success", "failure", "stable"]
+              .map(
+                (k, i) =>
+                  '<label for="' +
+                  k +
+                  '">' +
+                  [
+                    "监控目录",
+                    "成功目录 A",
+                    "失败目录 B",
+                    "文件稳定时间（秒）",
+                  ][i] +
+                  '</label><input required id="' +
+                  k +
+                  '" name="' +
+                  k +
+                  '" ' +
+                  (i == 3 ? 'type="number" min="5" max="3600"' : "") +
+                  ' value="' +
+                  esc(f[k]) +
+                  '">',
+              )
+              .join("") +
+            '<p class="hint">三个目录必须位于 /media 内同一文件系统，互不嵌套。仅创建硬链接，保留源文件。重试成功会移除本服务创建的失败链接。</p><button class="primary">保存设置</button></form>' +
+            section(
+              "刮削源与附属资源",
+              '<a href="#desktop">打开原版桌面 →</a>',
+            ) +
+            '<p class="hint">从原版桌面保存站点、翻译、图片与 NFO 设置。自动任务使用独立的目录和硬链接规则。</p>';
+        } else {
+          html =
+            head(
+              "原版桌面",
+              '<a class="btn" href="vnc.html" target="_blank">独立打开 ↗</a>',
+            ) + '<iframe title="MDCx 桌面" src="vnc.html"></iframe>';
+        }
+        $("view").innerHTML = html;
+        if ($("cfg"))
+          $("cfg").onsubmit = (e) => {
+            e.preventDefault();
+            const f = new FormData(e.target);
+            act(
+              {
+                action: "save",
+                source: f.get("source").trim(),
+                success: f.get("success").trim(),
+                failure: f.get("failure").trim(),
+                stable: Number(f.get("stable")),
+                enabled: f.has("enabled"),
+              },
+              "设置已保存",
+            );
+          };
+      }
+      async function refresh() {
+        const n = ++seq;
+        try {
+          const result = await request("state?offset=" + offset);
+          if (n == seq) {
+            data = result;
+            render();
+          }
+        } catch (e) {
+          toast(e.message);
+        }
+      }
+      async function act(payload, msg) {
+        try {
+          await request("action", payload);
+          toast(msg);
+          await refresh();
+        } catch (e) {
+          toast(e.message);
+        }
+      }
+      function route() {
+        page = location.hash.slice(1);
+        if (!Object.hasOwn(pages, page)) page = "home";
+        offset = 0;
+        $("nav").innerHTML = Object.entries(pages)
+          .map(
+            ([k, v]) =>
+              (k == "logs" ? "<small>系统</small>" : "") +
+              '<a class="' +
+              (page == k ? "on" : "") +
+              '" href="#' +
+              k +
+              '">' +
+              icon(k) +
+              v +
+              "</a>",
+          )
+          .join("");
+        refresh();
+      }
+      document.onclick = (e) => {
+        if (e.target.closest("a")) {
+          $("dialog").close();
+          document.body.classList.remove("open");
+        }
+        if (!e.target.closest("aside,#menu"))
+          document.body.classList.remove("open");
+        const a = e.target.closest("[data-act]")?.dataset.act;
+        if (!a) return;
+        if (a == "pause") {
+          paused = !paused;
+          render();
+        } else if (a == "scan") act({ action: "scan" }, "已扫描目录");
+        else if (a.startsWith("retry"))
+          act({ action: "retry", id: Number(a.slice(5)) }, "已安排重试");
+        else {
+          if (a == "next") offset += 50;
+          if (a == "prev") offset = Math.max(0, offset - 50);
+          refresh();
+        }
+      };
+      window.onhashchange = route;
+      route();
+      setInterval(() => {
+        if (
+          !paused &&
+          !document.hidden &&
+          !["settings", "desktop"].includes(page)
+        )
+          refresh();
+      }, 6000);
+    </script>
+  </body>
+</html>
