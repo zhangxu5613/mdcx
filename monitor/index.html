@@ -1843,7 +1843,7 @@
  ${person ? `<label><input data-option="direct" type="checkbox" ${r.direct ? "checked" : ""}> 不使用全局代理</label>` : ""}
  ${
    !person || supports
-     ? `${secret("proxy", "独立代理 · 留空继承全局设置")}
+     ? `<label>独立代理 · 留空继承全局设置<input data-option="proxy" type="text" value="${esc(r.proxy || "")}" placeholder="http://user:pass@host:port"></label>
  <label>User-Agent<input data-option="ua" type="text" value="${esc(r.ua || "")}" placeholder="默认"></label>
  ${!person ? secret("cookie", "Cookie") : ""}
  <div class="limits">${num("delay", "冷却（秒）", 0, 120, 0)}${num("parallel", "最大并发", 1, 16, 3)}${num("retry", "重试次数", -1, 10, -1)}</div>

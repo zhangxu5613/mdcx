@@ -290,6 +290,11 @@ class TestRouting(unittest.TestCase):
                 self.assertEqual(result["label"], "DNS 非公网地址")
                 modules["httpx"].Client.assert_not_called()
 
+    def test_proxy_field_is_visible(self):
+        field = next(f for f in s.opt.FIELDS if f["key"] == "proxy")
+        self.assertEqual(field["kind"], "text")
+        self.assertNotIn("proxy", s.opt.SECRETS)
+
     def test_actor_flags(self):
         cfg = s.opt.merge(
             {"emby_on": ["actor_info_miss", "graphis_new"]}, {"actor_photo_net": True, "graphis_new": False}

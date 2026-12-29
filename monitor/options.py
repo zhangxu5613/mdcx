@@ -167,7 +167,7 @@ field(
     "network",
     "proxy",
     "代理地址",
-    "secret",
+    "text",
     None,
     "支持 HTTP、HTTPS 和 SOCKS5。容器中的 localhost 指向容器自身。",
 )
