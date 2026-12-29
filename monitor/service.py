@@ -6,7 +6,12 @@ if __package__:
     from . import options as opt
 else:
     import options as opt
+if __package__:
+    from . import features
+else:
+    import features
 import contextlib
+import hmac
 import http.server
 import json
 import os
@@ -48,8 +53,17 @@ def database():
 
 
 def initialize():
+    # Import defaults once. Running jobs and settings never read a second live profile.
+    target = STATE / "defaults.json"
+    if not target.exists():
+        base = desktop_profile().read_bytes()
+        json.loads(base)
+        temp = STATE / "defaults.tmp"
+        temp.write_bytes(base)
+        temp.replace(target)
     with database() as db:
         db.executescript("""
+        CREATE TABLE IF NOT EXISTS probes(site TEXT PRIMARY KEY,result TEXT);
         CREATE TABLE IF NOT EXISTS overrides(id INTEGER PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, source TEXT, signature TEXT,
@@ -74,6 +88,10 @@ def engine_options():
     with database() as db:
         return dict(
             fields=opt.FIELDS,
+            sites=opt.pv.NAMES,
+            categories=opt.pv.CATEGORIES,
+            addresses={k: opt.pv.address(k, {}) for k in opt.pv.SITES},
+            results={k: json.loads(v) for k, v in db.execute("SELECT * FROM probes")},
             values=opt.public(json.loads(profile().read_text()), overrides(db)),
             customized=list(overrides(db)),
             vars=opt.VARS,
@@ -86,9 +104,7 @@ def config(db):
 
 def log(db, msg):
     db.execute("INSERT INTO events VALUES(?,?)", (time.time(), msg))
-    db.execute(
-        "DELETE FROM events WHERE rowid <= (SELECT max(rowid) - 500 FROM events)"
-    )
+    db.execute("DELETE FROM events WHERE rowid <= (SELECT max(rowid) - 500 FROM events)")
 
 
 def paths(cfg):
@@ -116,6 +132,10 @@ def paths(cfg):
 
 
 def profile():
+    return STATE / "defaults.json"
+
+
+def desktop_profile():
     path = Path((PROFILE / "MDCx.config").read_text().strip())
     rel = path.relative_to("/config")
     f = (PROFILE / rel).resolve(strict=True)
@@ -133,29 +153,30 @@ def key(cfg):
     return json.dumps([cfg[x] for x in ("source", "success", "failure")])
 
 
+def directories(cfg, options):
+    roots = paths(cfg)
+    inputs = [roots[0]]
+    for name in options.get("extra_sources", []):
+        src = paths({**cfg, "source": name})[0]
+        if any(src.is_relative_to(p) or p.is_relative_to(src) or src.name == p.name for p in inputs):
+            raise ValueError("监控目录不能重名或嵌套")
+        inputs.append(src)
+    return inputs
+
+
 def scan(manual=False):
     global last_scan, warning, scanning
     with lock, database() as db:
         cfg = config(db)
-        if opt.ng_status(cfg["source"]):
-            scanning = False
-            warning = "此目录由 MDC-NG 监控，MDCx 已暂停。请在增强引擎中查看记录。"
-            if manual:
-                raise ValueError(warning)
-            return
         warning = ""
         if not cfg["enabled"] and not manual and not scanning:
             return
         if manual:
             scanning = True
             log(db, "手动扫描已启动")
-        source, _, _ = paths(cfg)
         options = {**opt.CUSTOM, **overrides(db)}
         extensions = {
-            ext.lower()
-            for ext in options.get(
-                "media_type", json.loads(profile().read_text())["media_type"]
-            )
+            ext.lower() for ext in options.get("media_type", json.loads(profile().read_text())["media_type"])
         } - {".strm"}
         now = time.time()
         k = key(cfg)
@@ -164,7 +185,9 @@ def scan(manual=False):
         def onerror(e):
             raise e
 
-        for folder, dirs, files in os.walk(source, onerror=onerror):
+        for folder, dirs, files in (
+            item for root in directories(cfg, options) for item in os.walk(root, onerror=onerror)
+        ):
             dirs[:] = [
                 d
                 for d in dirs
@@ -178,19 +201,13 @@ def scan(manual=False):
                 if (
                     name.startswith(".")
                     or p.suffix.lower() not in extensions
-                    or any(
-                        word.casefold() in name.casefold()
-                        for word in options["exclude"]
-                    )
+                    or any(word.casefold() in name.casefold() for word in options["exclude"])
+                    or (options["skip_existing"] and p.with_suffix(".nfo").is_file())
                     or p.is_symlink()
                 ):
                     continue
                 try:
-                    if (
-                        not p.is_file()
-                        or p.stat().st_size < max(1, options["min_mb"] * 1048576)
-                        or p.resolve() != p
-                    ):
+                    if not p.is_file() or p.stat().st_size < max(1, options["min_mb"] * 1048576) or p.resolve() != p:
                         continue
                     sig = signature(p)
                 except FileNotFoundError:
@@ -200,9 +217,7 @@ def scan(manual=False):
                     "INSERT OR IGNORE INTO jobs(source,signature,config,status,changed) VALUES(?,?,?,'waiting',?)",
                     (str(p), sig, k, now),
                 )
-        for r in db.execute(
-            "SELECT * FROM jobs WHERE status IN ('waiting','queued')"
-        ).fetchall():
+        for r in db.execute("SELECT * FROM jobs WHERE status IN ('waiting','queued')").fetchall():
             if k != r["config"] or (r["source"], r["signature"]) not in found:
                 db.execute("DELETE FROM jobs WHERE id=?", (r["id"],))
             elif r["status"] == "waiting" and now - r["changed"] >= cfg["stable"]:
@@ -210,9 +225,7 @@ def scan(manual=False):
                     "UPDATE jobs SET status='queued',changed=? WHERE id=?",
                     (now, r["id"]),
                 )
-        if not db.execute(
-            "SELECT 1 FROM jobs WHERE status IN ('waiting','queued','running')"
-        ).fetchone():
+        if not db.execute("SELECT 1 FROM jobs WHERE status IN ('waiting','queued','running')").fetchone():
             scanning = False
         last_scan = now
         warning = ""
@@ -245,13 +258,12 @@ def scrape(p, options=None):
 def place(row, cfg, runner=scrape):
     src = Path(row["source"])
     root, a, b = paths(cfg)
+    if not src.is_relative_to(root):
+        root = next(p for p in directories(cfg, cfg["options"]) if src.is_relative_to(p))
+        a, b = a / root.name, b / root.name
 
     def check():
-        if (
-            not src.is_relative_to(root)
-            or src.resolve() != src
-            or signature(src) != row["signature"]
-        ):
+        if not src.is_relative_to(root) or src.resolve() != src or signature(src) != row["signature"]:
             raise ValueError("源文件已变动，等待重新扫描")
 
     check()
@@ -292,6 +304,10 @@ def place(row, cfg, runner=scrape):
         os.link(src, staged, follow_symlinks=False)
         ok, note = runner(staged, options) if runner is scrape else runner(staged)
         check()
+        if ok:
+            issue = features.verify(src, Path(work), options)
+            if issue:
+                ok, note = False, issue
         dest = good if ok else bad
         if ok:
             if options.get("write_nfo", True) and not any(Path(work).glob("*.nfo")):
@@ -299,10 +315,7 @@ def place(row, cfg, runner=scrape):
             if not same(staged):
                 raise ValueError("临时硬链接异常")
             values = {"source": src.stem}
-            if any(
-                "{" in options[k].replace("{source}", "")
-                for k in ("folder_template", "output_template")
-            ):
+            if any("{" in options[k].replace("{source}", "") for k in ("folder_template", "output_template")):
                 meta = ET.parse(next(Path(work).glob("*.nfo"))).getroot()
                 for k in ("title", "year", "studio", "director"):
                     values[k] = meta.findtext(k)
@@ -325,10 +338,7 @@ def place(row, cfg, runner=scrape):
                         break
             if stem != src.stem:
                 for f in list(Path(work).iterdir()):
-                    if f.is_file() and (
-                        f.name.startswith(src.stem + ".")
-                        or f.name.startswith(src.stem + "-")
-                    ):
+                    if f.is_file() and (f.name.startswith(src.stem + ".") or f.name.startswith(src.stem + "-")):
                         renamed = f.with_name(stem + f.name[len(src.stem) :])
                         if renamed.exists():
                             raise ValueError("附属文件重名")
@@ -337,8 +347,7 @@ def place(row, cfg, runner=scrape):
                 for sub in src.parent.iterdir():
                     if (
                         sub.name.startswith(src.stem + ".")
-                        and sub.suffix.lower()
-                        in {".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx"}
+                        and sub.suffix.lower() in {".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx"}
                         and not sub.is_symlink()
                         and sub.is_file()
                     ):
@@ -348,9 +357,19 @@ def place(row, cfg, runner=scrape):
             if not same(Path(work) / dest.name):
                 raise ValueError("输出文件校验失败")
             dest.parent.parent.mkdir(parents=True, exist_ok=True)
-            if dest.parent.exists():
-                raise FileExistsError("成功目录已占用，未覆盖")
-            Path(work).rename(dest.parent)
+            old = None
+            if options["wash_mode"] != "off":
+                with database() as db:
+                    previous = db.execute(
+                        "SELECT source,result FROM jobs WHERE status='success' AND config=? ORDER BY id DESC",
+                        (key(cfg),),
+                    ).fetchall()
+                old, msg = features.compare(src, Path(work), a, options, previous)
+                note += " · " + msg if msg else ""
+                if old is False:
+                    clear_failed()
+                    return "success", "", note
+            note += features.publish(Path(work), dest, old, a, options)
             clear_failed()
         else:
             if not options["send_failed"]:
@@ -367,8 +386,10 @@ def process_one(runner=scrape):
     with lock, database() as db:
         cfg = config(db)
         cfg["options"] = overrides(db)
-        if opt.ng_status(cfg["source"]):
-            return False
+        raw = json.loads(profile().read_text())
+        for field in ("download_files", "pic_simple_name"):
+            if field in raw:
+                cfg["options"].setdefault(field, raw[field])
         if not cfg["enabled"] and not scanning:
             return False
         row = db.execute(
@@ -381,6 +402,9 @@ def process_one(runner=scrape):
             "UPDATE jobs SET status='running',changed=? WHERE id=?",
             (time.time(), row["id"]),
         )
+        if not any(Path(row["source"]).is_relative_to(src) for src in directories(cfg, cfg["options"])):
+            db.execute("DELETE FROM jobs WHERE id=?", (row["id"],))
+            return True
         log(db, "开始刮削 " + row["source"])
     try:
         status, result, note = place(row, cfg, runner)
@@ -392,6 +416,12 @@ def process_one(runner=scrape):
             (status, result, note, time.time(), row["id"]),
         )
         log(db, row["source"] + " · " + note + " " + result)
+    settings = {**opt.CUSTOM, **cfg["options"]}
+    if settings["telegram_enabled"] or settings["webhook_enabled"]:
+        failures = features.notify(settings, row["source"], status, result, note)
+        if failures:
+            with database() as db:
+                log(db, "通知失败 · " + ", ".join(failures))
     return True
 
 
@@ -423,28 +453,22 @@ def change(data):
         cfg = config(db)
         if action == "save":
             new = {k: data[k] for k in DEFAULT}
-            if (
-                type(new["stable"]) != int
-                or not 5 <= new["stable"] <= 3600
-                or type(new["enabled"]) != bool
-            ):
+            if type(new["stable"]) != int or not 5 <= new["stable"] <= 3600 or type(new["enabled"]) != bool:
                 raise ValueError("稳定时间应为 5 至 3600 秒")
-            if (
-                key(cfg) != key(new)
-                and db.execute("SELECT 1 FROM jobs WHERE status='running'").fetchone()
-            ):
+            if key(cfg) != key(new) and db.execute("SELECT 1 FROM jobs WHERE status='running'").fetchone():
                 raise ValueError("请等待当前任务结束再更换路径")
             if "options" in data:
                 prev = overrides(db)
                 for name in data.get("reset", []):
                     prev.pop(name, None)
-                opts = opt.validate(
-                    data["options"], prev, json.loads(profile().read_text())
-                )
-                db.execute(
-                    "INSERT OR REPLACE INTO overrides VALUES(1,?)", (json.dumps(opts),)
-                )
-            paths(new)
+                opts = opt.validate(data["options"], prev, json.loads(profile().read_text()))
+                db.execute("INSERT OR REPLACE INTO overrides VALUES(1,?)", (json.dumps(opts),))
+            directories(new, overrides(db))
+            if set(data.get("options", {})).intersection({"proxy", "use_proxy", "timeout"}):
+                db.execute("DELETE FROM probes")
+            for name in data.get("options", {}):
+                if name.startswith("site_configs."):
+                    db.execute("DELETE FROM probes WHERE site=?", (name.split(".")[1],))
             db.execute("UPDATE settings SET value=?", (json.dumps(new),))
             if key(cfg) != key(new):
                 db.execute("DELETE FROM jobs WHERE status IN ('waiting','queued')")
@@ -480,10 +504,7 @@ def state(offset=0):
             )
         ]
         counts = dict(db.execute("SELECT status,count(*) FROM jobs GROUP BY status"))
-        events = [
-            dict(r)
-            for r in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 120")
-        ]
+        events = [dict(r) for r in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 120")]
         week = db.execute(
             "SELECT count(*) FROM jobs WHERE status='success' AND changed>?",
             (time.time() - 604800,),
@@ -493,7 +514,6 @@ def state(offset=0):
             cfg=config(db),
             interval=overrides(db).get("interval", 4),
             refresh=overrides(db).get("refresh_seconds", 6),
-            ng_active=opt.ng_status(config(db)["source"]),
             jobs=jobs,
             active=active,
             counts=counts,
@@ -514,8 +534,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header(
             "Content-Type",
-            ("text/html" if isinstance(obj, bytes) else "application/json")
-            + "; charset=utf-8",
+            ("text/html" if isinstance(obj, bytes) else "application/json") + "; charset=utf-8",
         )
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -537,13 +556,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply({}, 404)
 
     def do_POST(self):
+        if self.path == "/trigger":
+            with database() as db:
+                opts = overrides(db)
+            if not opts.get("trigger_enabled") or not hmac.compare_digest(
+                self.headers.get("X-Webhook-Token", "").encode(), opts["webhook_token"].encode()
+            ):
+                return self.reply({}, 403)
+            wake.set()
+            return self.reply({"ok": True}, 202)
         if self.path != "/action" or self.headers.get("X-MDCX") != "1":
             return self.reply({}, 403)
         try:
             size = int(self.headers["Content-Length"])
             if not 0 < size < 65536:
                 raise ValueError("请求长度错误")
-            change(json.loads(self.rfile.read(size)))
+            data = json.loads(self.rfile.read(size))
+            if data["action"] == "probe":
+                site = data["site"]
+                with database() as db:
+                    cfg = opt.merge(json.loads(profile().read_text()), overrides(db))
+                result = opt.pv.probe(site, cfg)
+                with database() as db:
+                    db.execute("INSERT OR REPLACE INTO probes VALUES(?,?)", (site, json.dumps(result)))
+                return self.reply(result)
+            change(data)
             self.reply({"ok": True})
         except Exception as e:
             self.reply({"error": str(e)[:250]}, 400)
@@ -554,6 +591,6 @@ if __name__ == "__main__":
     for fn in (scan, process_one):
         threading.Thread(target=loop, args=(fn,), daemon=True).start()
     SOCK.unlink(missing_ok=True)
-    with socketserver.UnixStreamServer(str(SOCK), Handler) as server:
+    with socketserver.ThreadingUnixStreamServer(str(SOCK), Handler) as server:
         SOCK.chmod(0o660)
         server.serve_forever()

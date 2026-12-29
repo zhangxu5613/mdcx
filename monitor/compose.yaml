@@ -1,6 +1,6 @@
 services:
   monitor:
-    image: zhangxu5613/mdcx:c983190
+    image: zhangxu5613/mdcx:monitor-chromium
     container_name: mdcx-monitor
     restart: unless-stopped
     init: true
@@ -11,13 +11,12 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 540m
+    mem_limit: 780m
     tmpfs:
       - /tmp:mode=1777,size=128m
     volumes:
       - ./:/app/monitor:ro
       - ../config:/profile:ro
-      - ../ng-settings/config:/ng-config:ro
       - ../media:/media
       - ../monitor-data:/state
       - /var/run-mdcx:/socket

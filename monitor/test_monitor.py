@@ -27,9 +27,7 @@ class TestRouting(unittest.TestCase):
             stable=5,
             enabled=True,
         )
-        st = patch.multiple(
-            s, MEDIA=root, STATE=root, PROFILE=root, DEFAULT=cfg, scanning=False
-        )
+        st = patch.multiple(s, MEDIA=root, STATE=root, PROFILE=root, DEFAULT=cfg, scanning=False)
         st.start()
         self.addCleanup(st.stop)
         (root / "MDCx.config").write_text("/config/config.json")
@@ -51,14 +49,10 @@ class TestRouting(unittest.TestCase):
         import json
 
         with s.database() as db:
-            db.execute(
-                "INSERT OR REPLACE INTO overrides VALUES(1,?)", (json.dumps(fields),)
-            )
+            db.execute("INSERT OR REPLACE INTO overrides VALUES(1,?)", (json.dumps(fields),))
 
     def test_template_subtitles(self):
-        self.override(
-            folder_template="{studio}/{number}", output_template="{number}-{year}"
-        )
+        self.override(folder_template="{studio}/{number}", output_template="{number}-{year}")
         subtitle = self.src.with_suffix(".zh.srt")
         subtitle.write_text("sample")
         self.ready()
@@ -101,27 +95,6 @@ class TestRouting(unittest.TestCase):
         self.assertEqual(s.state()["counts"], {"failed": 1})
         self.assertFalse(self.bad.exists())
 
-    def test_no_conflicting_watcher(self):
-        import json
-
-        cfg = s.MEDIA / "ng.json"
-        cfg.write_text(
-            json.dumps(
-                dict(
-                    common=dict(
-                        watcher_enabled=True,
-                        watch_dirs=[dict(path=str(self.src.parent))],
-                    )
-                )
-            )
-        )
-        with patch.object(s.opt, "NG_CONFIG", cfg):
-            self.ready()
-            self.assertFalse(s.process_one(success))
-            self.assertTrue(s.state()["ng_active"])
-        self.ready()
-        self.assertTrue(s.process_one(success))
-
     def test_template_traversal(self):
         for t in ["../x", "/foo", "{bad}", "{actor.__class__}"]:
             with self.assertRaises(ValueError):
@@ -152,9 +125,7 @@ class TestRouting(unittest.TestCase):
         self.good.write_bytes(b"occupied")
         self.ready()
         s.process_one(success)
-        extra = (
-            self.good.parent.with_name(self.good.parent.name + " (1)") / self.src.name
-        )
+        extra = self.good.parent.with_name(self.good.parent.name + " (1)") / self.src.name
         self.assertTrue(extra.samefile(self.src))
         self.assertEqual(self.good.read_bytes(), b"occupied")
 
@@ -209,6 +180,75 @@ class TestRouting(unittest.TestCase):
         s.scan(True)
         self.ready()
         self.assertTrue(s.process_one(success))
+
+    def test_extra_sources(self):
+        second = s.MEDIA / "second"
+        second.mkdir()
+        extra = second / "two.mp4"
+        extra.write_bytes(b"test")
+        self.override(extra_sources=[str(second)])
+        self.ready()
+        self.assertTrue(s.process_one(success))
+        self.assertTrue(s.process_one(success))
+        self.assertTrue((s.MEDIA / "A/second/two/two.mp4").samefile(extra))
+        self.assertTrue(self.good.samefile(self.src))
+
+    def test_overlap(self):
+        with self.assertRaises(ValueError):
+            s.directories(s.DEFAULT, {"extra_sources": [str(self.src.parent)]})
+
+    def test_strict(self):
+        self.override(strict_metadata=True)
+        self.ready()
+        s.process_one(success)
+        self.assertTrue(self.bad.samefile(self.src))
+        self.assertFalse(self.good.exists())
+
+    def test_source_merge(self):
+        cfg = {"site_configs": {}, "field_configs": {"title": {"language": "jp"}}}
+        out = s.opt.merge(
+            cfg,
+            {
+                "field_configs.title.site_prority": ["javdb", "javbus"],
+                "website_youma": ["javdb"],
+                "site_configs.javdb.custom_url": "https://example.org",
+                "disabled_sites": ["dmm"],
+            },
+        )
+        self.assertEqual(out["field_configs"]["title"], {"language": "jp", "site_prority": ["javdb", "javbus"]})
+        self.assertEqual(out["site_configs"]["javdb"]["custom_url"], "https://example.org")
+        self.assertEqual(out["website_youma"], ["javdb"])
+        self.assertNotIn("disabled_sites", out)
+        self.assertFalse(cfg["site_configs"])
+
+    def test_probe_boundaries(self):
+        for url in (
+            "http://127.0.0.1",
+            "file:///etc/hosts",
+            "https://localhost",
+            "https://local.internal",
+            "https://example.org/?token=xyz",
+        ):
+            self.assertFalse(s.opt.pv.valid_origin(url))
+        for site in s.opt.pv.SITES:
+            if site != "official":
+                self.assertTrue(s.opt.pv.valid_origin(s.opt.pv.address(site, {})))
+
+    def test_auto_wash(self):
+        def scrape(path):
+            path.with_suffix(".nfo").write_text("<movie><num>TEST-123</num></movie>")
+            return True, "ok"
+
+        self.override(wash_mode="auto")
+        self.ready()
+        s.process_one(scrape)
+        newer = self.src.with_name("TEST-123-2160.mp4")
+        newer.write_bytes(b"4k")
+        self.ready()
+        s.process_one(scrape)
+        self.assertTrue(next((s.MEDIA / "A/.mdcx-trash").glob("*/*.mp4")).samefile(self.src))
+        self.assertTrue((s.MEDIA / "A/sub/TEST-123-2160" / newer.name).samefile(newer))
+        self.assertEqual(self.src.read_bytes(), b"data")
 
 
 if __name__ == "__main__":

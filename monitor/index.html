@@ -480,24 +480,153 @@
         padding-bottom: 20px;
         border-bottom: 1px solid var(--line);
       }
-      .engines {
-        padding: 3px;
-        background: var(--shade);
-        border-radius: 9px;
-        display: flex;
-        gap: 3px;
+      .radar,
+      .provider {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 18px;
+        background: var(--paper);
       }
-      .engines a {
-        min-height: 31px;
-        padding: 5px 11px;
-        border-radius: 7px;
+      .radar {
+        background: var(--bg);
+      }
+      #metrics {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+        margin: 14px 0;
+      }
+      #metrics b {
+        display: block;
+        font-size: 20px;
+        margin-top: 4px;
+        font-variant-numeric: tabular-nums;
+      }
+      #metrics small,
+      .address {
+        color: var(--sub);
+        font-size: 12px;
+      }
+      .filters {
+        margin: 18px 0;
+      }
+      .filters button,
+      .provider button {
+        min-height: 28px;
+        font-size: 12px;
+        padding: 5px 10px;
+      }
+      .filters input,
+      .sitePanel input[type="url"],
+      #pickField,
+      .pref select {
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        background: var(--paper);
+        color: inherit;
+        border-radius: 8px;
+        max-width: 100%;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+        gap: 14px;
+        align-items: start;
+      }
+      .provider {
         font-size: 13px;
+        min-width: 0;
+      }
+      .provider label {
+        font-size: 13px;
+        color: var(--fg);
+        margin: 0;
+      }
+      .provider strong {
+        font-size: 14px;
+      }
+      .provider .detail {
+        font-size: 11px;
+        min-height: 28px;
+        margin-bottom: 8px;
+      }
+      .address {
+        display: block;
+        overflow-wrap: anywhere;
+        margin: 12px 0 4px;
+      }
+      .result {
+        border-radius: 6px;
+        padding: 3px 7px;
+        background: var(--shade);
+        font-size: 12px;
+      }
+      .pass {
+        background: var(--mint);
+        color: var(--green);
+      }
+      .problem {
+        background: var(--rose);
+        color: var(--red);
+      }
+      .sitePanel {
+        padding-top: 14px;
+        border-top: 1px solid var(--line);
+        margin-top: 14px;
+      }
+      .sitePanel .checks {
+        margin: 12px 0;
+      }
+      .sitePanel input[type="url"] {
+        width: 100%;
+        margin: 8px 0;
+      }
+      #panel-priorities .field {
+        display: block;
+      }
+      #panel-priorities .caption {
+        display: none;
+      }
+      #panel-priorities .priority {
+        border-bottom: 1px solid var(--line);
+        padding: 5px 0;
+      }
+      #panel-priorities .priority:not(:has(:checked)) {
         color: var(--sub);
       }
-      .engines .here {
-        background: var(--paper);
-        box-shadow: 0 1px 4px #0001;
-        color: var(--fg);
+      #pickField {
+        margin-bottom: 15px;
+        min-width: 160px;
+      }
+      .pref {
+        margin: 10px 0;
+      }
+      body.wide .wrap {
+        max-width: none;
+      }
+      body.warm:not(.dark) {
+        --paper: #fffdf7;
+        --bg: #f6f3eb;
+        --shade: #f2ecde;
+      }
+      body.sage:not(.dark) {
+        --paper: #f9fffb;
+        --bg: #eef6f0;
+        --shade: #e4f1eb;
+      }
+      @media (max-width: 600px) {
+        #metrics {
+          grid-template-columns: 1fr 1fr;
+        }
+        .filters button {
+          padding: 5px 7px;
+        }
+        .filters .actions {
+          gap: 4px;
+        }
+        .filters input {
+          width: 100%;
+        }
       }
       .settingsGrid {
         display: grid;
@@ -659,24 +788,6 @@
         font: 13px/1.8 monospace;
         overflow-wrap: anywhere;
       }
-      #advancedFrame {
-        margin: 0;
-        height: calc(100dvh - 180px);
-        min-height: 510px;
-        display: block;
-        width: 100%;
-        border-radius: 0;
-      }
-      .engineText {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        flex-wrap: wrap;
-        padding: 12px 0;
-        color: var(--sub);
-        font-size: 13px;
-      }
       .priority {
         display: flex;
         align-items: center;
@@ -728,12 +839,6 @@
         .settingsHead {
           padding-bottom: 12px;
         }
-        .engineText {
-          font-size: 12px;
-        }
-        #advancedFrame {
-          height: calc(100dvh - 220px);
-        }
       }
     </style>
   </head>
@@ -755,7 +860,7 @@
       <div class="bottom">
         <button id="theme"></button>
         <footer class="row">
-          <span id="revision">MDCx</span><a href="#desktop">原版桌面 ↗</a>
+          <span id="revision">MDCx</span><a href="#providers">数据源 →</a>
         </footer>
       </div>
     </aside>
@@ -785,7 +890,8 @@
         logs: "M5 3h11l4 4v14H5ZM9 11h7m-7 4h7",
         settings:
           "M12 3a9 9 0 1 0 .1 0M12 9a3 3 0 1 0 .1 0M12 1v3m0 16v3M1 12h3m16 0h3",
-        desktop: "M2 4h20v13H2Zm10 13v4m-5 0h10",
+        providers:
+          "M3 6C3 1 21 1 21 6S3 11 3 6V18C3 23 21 23 21 18V6M3 12C3 17 21 17 21 12",
         refresh: "M20 9a8 8 0 1 0 0 6M20 4v5h-5",
         pause: "M8 5v14M16 5v14",
         add: "M12 4v16M4 12h16",
@@ -801,9 +907,9 @@
         task: "手动任务",
         history: "刮削记录",
         files: "文件管理",
+        providers: "数据源",
         logs: "运行日志",
         settings: "设置",
-        desktop: "原版桌面",
       };
       const labels = {
         success: "成功",
@@ -832,7 +938,13 @@
         text +
         "</button>";
       function theme() {
-        const dark = localStorage.mdcxTheme == "dark";
+        const dark =
+          localStorage.mdcxTheme == "dark" ||
+          (localStorage.mdcxTheme == "auto" &&
+            matchMedia("(prefers-color-scheme:dark)").matches);
+        for (const tone of ["warm", "sage"])
+          document.body.classList.toggle(tone, localStorage.tone === tone);
+        document.body.classList.toggle("wide", localStorage.wide === "true");
         document.body.classList.toggle("dark", dark);
         $("theme").innerHTML =
           icon("theme") +
@@ -840,6 +952,7 @@
           (dark ? "深色" : "浅色") +
           "</span>";
       }
+      matchMedia("(prefers-color-scheme:dark)").onchange = theme;
       $("theme").onclick = () => {
         localStorage.mdcxTheme =
           localStorage.mdcxTheme == "dark" ? "light" : "dark";
@@ -960,11 +1073,9 @@
           total = Object.values(c).reduce((a, b) => a + b, 0),
           busy = c.running || 0;
         const scan = btn("scan", icon("refresh") + "扫描目录", "primary");
-        const alert = data.ng_active
-          ? '<div class="note success">当前目录由增强引擎处理　<a href="plus/" target="_blank">查看增强任务与记录 ↗</a></div>'
-          : data.warning
-            ? '<div class="note error">' + esc(data.warning) + "</div>"
-            : "";
+        const alert = data.warning
+          ? '<div class="note error">' + esc(data.warning) + "</div>"
+          : "";
         if (page == "home") {
           const h = new Date().getHours();
           html =
@@ -1006,20 +1117,12 @@
             ) +
             tile(
               "目录监控",
-              data.ng_active
-                ? "增强引擎"
-                : data.warning
-                  ? "异常"
-                  : f.enabled
-                    ? "运行中"
-                    : "已暂停",
-              data.ng_active
-                ? "经典监控暂停"
-                : data.manual
-                  ? "手动扫描中"
-                  : f.enabled
-                    ? "每 " + data.interval + " 秒检查"
-                    : "",
+              data.warning ? "异常" : f.enabled ? "运行中" : "已暂停",
+              data.manual
+                ? "手动扫描中"
+                : f.enabled
+                  ? "每 " + data.interval + " 秒检查"
+                  : "",
               '<span class="sub truncate">' + esc(f.source) + "</span>",
               '<a class="sub" href="#settings/watch-dir">配置 →</a>',
             ) +
@@ -1112,19 +1215,10 @@
               )
               .join("") || '<div class="empty">暂无日志</div>');
         } else if (page == "settings") {
-          html = classic(data.options, f);
-        } else if (page == "advanced") {
-          html = enhanced();
-        } else {
-          html =
-            head(
-              "原版桌面",
-              '<a class="btn" href="vnc.html" target="_blank">独立打开 ↗</a>',
-            ) + '<iframe title="MDCx 桌面" src="vnc.html"></iframe>';
+          html = settingsForm(data.options, f);
         }
         $("view").innerHTML = html;
         if (page == "settings") wireSettings(data.options);
-        if (page == "advanced") fitAdvanced();
       }
       const sections = {
         common: [
@@ -1133,7 +1227,7 @@
         ],
         "watch-dir": [
           "监控目录",
-          "定期扫描新增或已修改文件。启用增强引擎的重叠监控后，本引擎会暂停接收该目录的任务。",
+          "定期扫描新增或已修改文件。多个监控目录共享同一套刮削规则。",
         ],
         download: [
           "下载选项",
@@ -1144,6 +1238,14 @@
           "使用元数据为 A 目录中的硬链接命名。失败归档保留原名。",
         ],
         watermark: ["封面水印", "选择需要添加标识的图片和角标位置。"],
+        providers: [
+          "数据源",
+          "管理 MDCx 刮削网站。按站点配置适用类型，在字段优先级中调整取值顺序。",
+        ],
+        priorities: [
+          "字段优先级",
+          "选择字段，勾选网站并按从上到下的顺序尝试。多站模式取该列表与影片类型已启用网站的交集。",
+        ],
         network: [
           "网络代理",
           "只影响新启动的 MDCx 自动任务。密码与 Cookie 保存后不会回显。",
@@ -1162,49 +1264,165 @@
         ],
         wash: [
           "洗版规则",
-          "由增强引擎提供模拟演练、自动替换、画质偏好及回收站策略。",
+          "从文件名识别分辨率与字幕标记，结合文件大小评分。原视频始终保留。",
         ],
         system: [
           "系统与外观",
-          "经典引擎按文件顺序处理任务。增强引擎可以配置并发、AI 接口和缓存。",
+          "调整界面偏好与任务超时。外观选项仅在本浏览器生效。",
         ],
         webhook: [
           "通知回调",
-          "使用增强引擎的 Webhook、Telegram 和媒体库事件接收功能。",
+          "按任务结果发送 HTTP 或 Telegram 通知。仅启用后才会发送文件信息。",
         ],
       };
       let settingsDirty = false,
         currentTab = "common";
-      function settingsHead(plus) {
-        return (
-          '<div class="settingsHead"><h1>系统设置</h1><div class="engines"><a class="' +
-          (!plus ? "here" : "") +
-          '" href="#settings">MDCx 经典</a><a class="' +
-          (plus ? "here" : "") +
-          '" href="#advanced">MDC-NG 增强</a></div></div>'
-        );
+      function siteBoard(o) {
+        const v = o.values;
+        return `<div class="radar">
+ <div class="row"><strong>影片数据源连通性</strong><button type="button" class="primary" id="probeAll">测试全部</button></div>
+ <div id="metrics"></div>
+ <div class="hint">从服务器访问已保存的站点首页，使用已保存的代理。HTTP 可达不代表已登录或能成功刮削。</div></div>
+ <div class="row filters"><div id="filters" class="actions"></div><input id="findSite" type="search" placeholder="搜索网站…" aria-label="搜索网站"></div>
+ <div class="cards">${Object.entries(o.sites)
+   .map(([key, name]) => {
+     const origin = "site_configs." + key + ".custom_url";
+     const url = v[origin] || o.addresses[key];
+     const group = Object.entries(o.categories)
+       .map(
+         ([id, label]) =>
+           `<label><input type="checkbox" data-category="${id}" value="${key}" ${v["website_" + id].includes(key) ? "checked" : ""}> ${label}</label>`,
+       )
+       .join("");
+     return `<article class="provider" data-site="${key}"><div class="row"><strong>${esc(name)}</strong><span class="result"></span></div>
+ <small class="address">${esc(url || "按影片选择官网")}</small>
+ <div class="hint detail"></div>
+ <div class="row"><label><input type="checkbox" aria-label="启用 ${esc(name)}" data-enabled ${v.disabled_sites.includes(key) ? "" : "checked"}> 启用</label>
+ <div class="actions">${url ? '<button type="button" data-probe>测速</button>' : ""}<button type="button" data-config>配置</button></div></div>
+ <div class="sitePanel" hidden><strong>适用影片类型</strong><div class="checks">${group}</div>
+ ${origin in v ? `<label>自定义域名<input type="url" id="opt-${origin}" placeholder="${esc(o.addresses[key])}" value="${esc(v[origin])}"></label>` : ""}
+ ${key == "dmm" ? '<label><input type="checkbox" id="opt-site_configs.dmm.use_browser" ' + (v["site_configs.dmm.use_browser"] ? "checked" : "") + "> 使用无头浏览器</label>" : ""}
+ <p class="hint">在「字段优先级」中选择要从此站获取的内容。特定番号可能使用专用站点。</p></div></article>`;
+   })
+   .join("")}</div>`;
       }
-      function enhanced() {
-        const key = location.hash.split("/")[1] || "common";
-        const start = Object.hasOwn(sections, key) ? key : "common";
-        return (
-          settingsHead(true) +
-          '<div class="engineText"><span>仅作用于增强任务。启用相同目录监控后，经典引擎将让出该目录。</span><a href="plus/" target="_blank" rel="noopener">增强任务与记录 ↗</a></div><iframe id="advancedFrame" title="MDC-NG 增强设置" src="plus/settings/' +
-          start +
-          '"></iframe>'
-        );
-      }
-      function fitAdvanced() {
-        const frame = $("advancedFrame");
-        if (!frame) return;
-        frame.onload = () => {
-          const doc = frame.contentDocument;
-          if (!doc) return;
-          const style = doc.createElement("style");
-          style.textContent =
-            "body:has(main) #root div:has(> main)>:is(div.fixed,header.sticky,nav.fixed){display:none!important}body #root main{padding:0!important}body #root main>div{box-shadow:none!important;border:none!important;border-radius:0!important;padding:0!important}body #root main .app-content-shell>.space-y-6>.space-y-4:first-child:has(>h1){display:none!important}body #root main form>div.sticky{bottom:0!important}body #root main .app-content-shell{padding:0!important}";
-          doc.head.append(style);
+      function wireSites(o) {
+        const cards = [...document.querySelectorAll(".provider")];
+        let filter = 0;
+        const on = (c) => c.querySelector("[data-enabled]").checked;
+        const key = (c) => c.dataset.site;
+        const result = (c) => o.results[key(c)];
+        const good = (c) => result(c)?.label === "可用";
+        const bad = (c) => on(c) && result(c) && !good(c);
+        const busy = new Set();
+        function renderSites() {
+          const active = cards.filter(on),
+            ok = active.filter(good),
+            errors = active.filter(bad);
+          const ms = ok.length
+            ? Math.round(ok.reduce((n, c) => n + result(c).ms, 0) / ok.length) +
+              " ms"
+            : "—";
+          $("metrics").innerHTML = [
+            "可用",
+            "异常 / 跳转",
+            "已禁用",
+            "可用均延迟",
+          ]
+            .map(
+              (t, i) =>
+                `<div><small>${t}</small><b>${[ok.length, errors.length, cards.length - active.length, ms][i]}</b></div>`,
+            )
+            .join("");
+          $("filters").innerHTML = ["全部", "已启用", "异常", "已禁用"]
+            .map(
+              (t, i) =>
+                `<button type="button" class="${i === filter ? "primary" : ""}">${t} ${[cards.length, active.length, errors.length, cards.length - active.length][i]}</button>`,
+            )
+            .join("");
+          [...$("filters").children].forEach(
+            (b, i) =>
+              (b.onclick = () => {
+                filter = i;
+                renderSites();
+              }),
+          );
+          for (const c of cards) {
+            const r = result(c),
+              running = busy.has(c);
+            const q = $("findSite").value.toLowerCase();
+            c.hidden =
+              ![true, on(c), bad(c), !on(c)][filter] ||
+              (!c.textContent.toLowerCase().includes(q) && !key(c).includes(q));
+            const tag = c.querySelector(".result");
+            tag.textContent = running
+              ? "测试中…"
+              : !on(c)
+                ? "已禁用"
+                : r?.label || (o.addresses[key(c)] ? "未测试" : "动态");
+            tag.className =
+              "result " +
+              (running || !on(c) || !r ? "" : good(c) ? "pass" : "problem");
+            c.querySelector(".detail").textContent = running
+              ? "等待响应…"
+              : r
+                ? [r.status ? "HTTP " + r.status : "", r.ms + " ms", dt(r.at)]
+                    .filter(Boolean)
+                    .join(" · ")
+                : " ";
+            const b = c.querySelector("[data-probe]");
+            if (b) b.disabled = running;
+          }
+        }
+        async function probe(c) {
+          if (busy.has(c)) return;
+          busy.add(c);
+          renderSites();
+          try {
+            o.results[key(c)] = await request("action", {
+              action: "probe",
+              site: key(c),
+            });
+          } catch (e) {
+            toast(e.message);
+          } finally {
+            busy.delete(c);
+            if ($("metrics")) renderSites();
+          }
+        }
+        for (const c of cards) {
+          const b = c.querySelector("[data-probe]");
+          if (b) b.onclick = () => probe(c);
+          c.querySelector("[data-config]").onclick = () => {
+            const panel = c.querySelector(".sitePanel");
+            panel.hidden = !panel.hidden;
+          };
+          c.querySelector("[data-enabled]").onchange = renderSites;
+        }
+        $("findSite").oninput = (e) => {
+          e.stopPropagation();
+          renderSites();
         };
+        $("findSite").onkeydown = (e) => {
+          if (e.key === "Enter") e.preventDefault();
+        };
+        $("probeAll").onclick = async (e) => {
+          const btn = e.currentTarget;
+          const todo = cards.filter((c) => on(c) && o.addresses[key(c)]);
+          btn.disabled = true;
+          let done = 0,
+            total = todo.length;
+          const next = async () => {
+            while (todo.length && btn.isConnected) {
+              await probe(todo.shift());
+              btn.textContent = "测试中 " + ++done + " / " + total;
+            }
+          };
+          await Promise.all([next(), next(), next()]);
+          btn.disabled = false;
+          btn.textContent = "测试全部";
+        };
+        renderSites();
       }
       function line(k, title, hint, input, cls = "") {
         return (
@@ -1221,7 +1439,7 @@
           "</div></div>"
         );
       }
-      function classic(o, f) {
+      function settingsForm(o, f) {
         const values = o.values;
         const pane = Object.fromEntries(
           Object.keys(sections).map((t) => [t, ""]),
@@ -1265,6 +1483,11 @@
           ) + pane["watch-dir"];
         for (const field of o.fields) {
           const { tab, key: k, label, kind, values: opts, help } = field;
+          if (
+            tab === "providers" &&
+            !["scrape_like", "website_single"].includes(k)
+          )
+            continue;
           const v = values[k],
             id = "opt-" + k;
           let ctrl,
@@ -1352,7 +1575,7 @@
               (o.customized.includes(k)
                 ? '<label class="hint"><input type="checkbox" id="reset-' +
                   k +
-                  '">恢复桌面配置</label>'
+                  '">恢复默认值</label>'
                 : "");
           else
             ctrl =
@@ -1377,6 +1600,23 @@
           '<p class="hint">可用变量　' +
           o.vars.map((v) => "{" + v + "}").join("　") +
           '</p><div id="examples"></div>';
+        pane.providers =
+          siteBoard(o) +
+          '<h2 style="margin-top:24px">数据源策略</h2>' +
+          pane.providers;
+        pane.priorities =
+          '<select aria-label="元数据字段" id="pickField">' +
+          o.fields
+            .filter((x) => x.tab === "priorities")
+            .map(
+              (x) => '<option value="' + x.key + '">' + x.label + "</option>",
+            )
+            .join("") +
+          "</select>" +
+          pane.priorities;
+        pane.system =
+          '<div class="pref row"><label>明暗主题</label><select id="mode"><option value="light">浅色</option><option value="dark">暗色</option><option value="auto">跟随系统</option></select></div><div class="pref row"><label>界面色调</label><select id="tone"><option value="">中性</option><option value="warm">暖纸</option><option value="sage">护眼绿</option></select></div><div class="pref row"><label>宽屏布局</label><input id="wide" type="checkbox"></div>' +
+          pane.system;
         const tablist = Object.entries(sections)
           .map(
             ([k, [label]]) =>
@@ -1384,15 +1624,11 @@
               k +
               '">' +
               label +
-              (["wash", "webhook"].includes(k) ? " ↗" : "") +
               "</button>",
           )
           .join("");
         return (
-          settingsHead(false) +
-          (data.ng_active
-            ? '<div class="note success">该目录由增强引擎监控，请切换至 MDC-NG 增强修改当前任务设置。</div>'
-            : "") +
+          '<div class="settingsHead"><h1>系统设置</h1><span class="sub">MDCx</span></div>' +
           '<div class="settingsGrid"><div class="sections">' +
           tablist +
           '</div><form id="cfg" novalidate>' +
@@ -1407,11 +1643,7 @@
                 help +
                 "</p>" +
                 pane[k] +
-                '<div class="engineText"><a href="#advanced/' +
-                k +
-                '">增强引擎 · ' +
-                title +
-                " →</a></div></section>",
+                "</section>",
             )
             .join("") +
           '<div class="settingsSave row"><small id="saved">已与服务端配置同步</small><button type="button" id="revert">撤销改动</button><button id="saveSettings" class="primary">保存修改</button></div></form></div>'
@@ -1432,18 +1664,39 @@
             .forEach((g) => (g.hidden = g.id !== "panel-" + tab));
         }
         show(currentTab);
+        wireSites(o);
+        $("pickField").oninput = (e) => {
+          e.stopPropagation();
+          pick();
+        };
+        function pick() {
+          for (const row of document.querySelectorAll(
+            "#panel-priorities .field",
+          ))
+            row.style.display =
+              row.querySelector(".control>div").id ===
+              "opt-" + $("pickField").value
+                ? "block"
+                : "none";
+        }
+        pick();
+        $("mode").value = localStorage.mdcxTheme || "light";
+        $("tone").value = localStorage.tone || "";
+        $("wide").checked = localStorage.wide === "true";
+        for (const k of ["mode", "tone", "wide"])
+          $(k).oninput = (e) => {
+            e.stopPropagation();
+            localStorage.mdcxTheme = $("mode").value;
+            localStorage.tone = $("tone").value;
+            localStorage.wide = $("wide").checked;
+            theme();
+          };
+
         document.querySelectorAll("[data-tab]").forEach(
           (b) =>
             (b.onclick = () => {
-              if (["wash", "webhook"].includes(b.dataset.tab)) {
-                if (
-                  !settingsDirty ||
-                  confirm("打开增强引擎将放弃未保存的改动，确定继续吗？")
-                )
-                  location.hash = "advanced/" + b.dataset.tab;
-                return;
-              }
               show(b.dataset.tab);
+              history.replaceState(null, "", "#settings/" + currentTab);
               window.scrollTo(0, 0);
             }),
         );
@@ -1503,6 +1756,30 @@
           const options = {},
             reset = [];
           for (const { key: k, kind } of o.fields) {
+            if (
+              k === "disabled_sites" ||
+              (k.startsWith("website_") && kind === "multi")
+            ) {
+              const v =
+                k === "disabled_sites"
+                  ? [
+                      ...form.querySelectorAll("[data-enabled]:not(:checked)"),
+                    ].map((x) => x.closest("article").dataset.site)
+                  : [
+                      ...form.querySelectorAll(
+                        '[data-category="' + k.slice(8) + '"]:checked',
+                      ),
+                    ].map((x) => x.value);
+              if (
+                v.length !== o.values[k].length ||
+                v.some((x) => !o.values[k].includes(x))
+              )
+                options[k] = [
+                  ...o.values[k].filter((x) => v.includes(x)),
+                  ...v.filter((x) => !o.values[k].includes(x)),
+                ];
+              continue;
+            }
             const el = $("opt-" + k);
             let v = el.value;
             if (kind == "secret") {
@@ -1602,14 +1879,20 @@
         const tab = location.hash.split("/")[1];
         if (page === "settings" && Object.hasOwn(sections, tab))
           currentTab = tab;
-        if (page != "advanced" && !Object.hasOwn(pages, page)) page = "home";
+        if (page === "providers") {
+          page = "settings";
+          currentTab = "providers";
+        } else if (page === "settings" && !tab) currentTab = "common";
+        if (!Object.hasOwn(pages, page)) page = "home";
         offset = 0;
         $("nav").innerHTML = Object.entries(pages)
           .map(
             ([k, v]) =>
-              (k == "logs" ? "<small>系统</small>" : "") +
+              (k == "providers" ? "<small>系统</small>" : "") +
               '<a class="' +
-              (page == k || (page == "advanced" && k == "settings")
+              ((page === "settings" && currentTab === "providers"
+                ? "providers"
+                : page) === k
                 ? "on"
                 : "") +
               '" href="#' +
@@ -1646,11 +1929,7 @@
       window.onhashchange = route;
       route();
       function autoRefresh() {
-        if (
-          !paused &&
-          !document.hidden &&
-          !["settings", "advanced", "desktop"].includes(page)
-        )
+        if (!paused && !document.hidden && !["settings"].includes(page))
           refresh();
         setTimeout(autoRefresh, (data?.refresh || 6) * 1000);
       }

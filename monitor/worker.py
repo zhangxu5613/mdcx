@@ -39,8 +39,7 @@ def run(video, profile, scratch, overrides=None):
     cfg["switch_on"] = [
         s
         for s in cfg["switch_on"]
-        if s
-        not in ("timed_scrape", "auto_start", "auto_exit", "rest_scrape", "remain_task")
+        if s not in ("timed_scrape", "auto_start", "auto_exit", "rest_scrape", "remain_task")
     ]
     if (overrides or {}).get("write_nfo", True) and "nfo" not in cfg["download_files"]:
         cfg["download_files"].append("nfo")
@@ -56,7 +55,15 @@ def run(video, profile, scratch, overrides=None):
 
     if manager.load():
         raise RuntimeError("invalid MDCx settings")
-    engine = Scraper(CrawlerProvider(manager.config, manager.computed.async_client))
+    disabled = set((overrides or {}).get("disabled_sites", []))
+
+    class SelectedProviders(CrawlerProvider):
+        async def get(self, site):
+            if site.value in disabled:
+                raise ValueError("数据源已禁用")
+            return await super().get(site)
+
+    engine = Scraper(SelectedProviders(manager.config, manager.computed.async_client))
     executor.run(engine.run(FileMode.Default, [video]))
     if Flags.succ_count == 1 and not Flags.fail_count:
         return 0

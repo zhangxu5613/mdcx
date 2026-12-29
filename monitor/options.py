@@ -1,12 +1,10 @@
 """Per-monitor overrides. The original Qt profile remains read-only."""
 
-import json
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 from string import Formatter
+from urllib.parse import urlsplit
 
-NG_CONFIG = Path("/ng-config/config.json")
 CUSTOM = dict(
     min_mb=0,
     exclude=[],
@@ -25,9 +23,7 @@ FIELDS = []
 
 
 def field(tab, key, label, kind="check", values=None, help=""):
-    FIELDS.append(
-        dict(tab=tab, key=key, label=label, kind=kind, values=values, help=help)
-    )
+    FIELDS.append(dict(tab=tab, key=key, label=label, kind=kind, values=values, help=help))
 
 
 def labels(names, values):
@@ -260,6 +256,96 @@ for k, v in [
 field("actress", "auto_photo", "刮削后更新媒体库演员头像")
 field("system", "deadline", "单个任务超时（秒）", "number", [30, 7200])
 field("system", "refresh_seconds", "页面刷新间隔（秒）", "number", [3, 300])
+if __package__:
+    from . import providers as pv
+else:
+    import providers as pv
+
+CUSTOM.update(
+    disabled_sites=[],
+    wash_mode="off",
+    wash_policy="balanced",
+    inherit_subs=True,
+    webhook_url="",
+    webhook_enabled=False,
+    telegram_token="",
+    telegram_chat="",
+    telegram_enabled=False,
+    notify_events=["success", "failed", "error"],
+    notify_timeout=15,
+    telegram_photo=False,
+    extra_sources=[],
+    strict_images=False,
+    strict_metadata=False,
+    local_cover=False,
+    webhook_token="",
+    trigger_enabled=False,
+    skip_existing=False,
+)
+field("providers", "disabled_sites", "禁用的数据源", "multi", pv.NAMES)
+field("providers", "scrape_like", "刮削模式", "select", {"info": "多网站 · 按字段优先级", "single": "仅指定网站"})
+field("providers", "website_single", "单站模式使用", "select", pv.NAMES)
+for k, v in pv.CATEGORIES.items():
+    field("providers", "website_" + k, v, "multi", pv.NAMES)
+for k, v in pv.FIELDS.items():
+    field("priorities", "field_configs." + k + ".site_prority", v, "order", pv.NAMES)
+for k in sorted(pv.CUSTOM_URL):
+    field("providers", "site_configs." + k + ".custom_url", pv.NAMES[k] + " 自定义域名", "origin")
+field("providers", "site_configs.dmm.use_browser", "DMM 使用无头浏览器", help="需要运行环境中安装浏览器。")
+field("network", "javdb_time", "JavDB 请求间隔（秒）", "number", [0, 600])
+field(
+    "watch-dir",
+    "extra_sources",
+    "其他监控目录",
+    "list",
+    None,
+    "多个绝对路径用逗号分隔。共享本页规则，结果按各自根目录名称分组。",
+)
+field(
+    "watch-dir",
+    "trigger_enabled",
+    "允许外部触发扫描",
+    help="POST /mdcx/trigger，需站点登录及 X-Webhook-Token。仍会等待文件稳定。",
+)
+field("watch-dir", "webhook_token", "触发令牌（至少 24 位）", "secret")
+field("common", "skip_existing", "跳过已有同名 NFO 的源视频")
+field("common", "cnword_char", "中文字幕标识", "list")
+field("common", "hd_get", "分辨率识别", "select", labels("video path none", "读取视频 从路径识别 不识别"))
+field(
+    "download", "local_cover", "海报缺失时使用同名本地图片", help="按 jpg、jpeg、png、webp 顺序查找，复制到成品目录。"
+)
+field("metadata", "strict_images", "要求下载的海报、缩略图和背景图全部存在")
+field("metadata", "strict_metadata", "要求标题、演员和发行日期齐全")
+for k, label in [("series", "系列"), ("actor", "演员"), ("studio", "片商"), ("publisher", "发行商")]:
+    field("nfo", "nfo_tag_" + k, label + "标签模板", "text")
+field("nfo", "nfo_tag_actor_contains", "演员标签白名单", "list")
+field("naming", "release_rule", "发行日期格式", "text")
+field("naming", "actor_name_more", "演员超出上限的后缀", "text")
+field(
+    "wash",
+    "wash_mode",
+    "入库智能洗版",
+    "select",
+    labels("off simulate auto", "关闭 模拟演练 自动替换"),
+    "按成功目录中相同番号的已归档作品比较。仅替换受管理的硬链接目录，旧版移至 A/.mdcx-trash，永久保留。",
+)
+field(
+    "wash",
+    "wash_policy",
+    "评分策略",
+    "select",
+    labels("balanced subtitle quality small", "均衡优先 字幕优先 分辨率优先 节省空间"),
+)
+field("wash", "inherit_subs", "保留旧版外挂字幕")
+field("webhook", "webhook_enabled", "启用 HTTP 通知")
+field("webhook", "webhook_url", "Webhook 地址", "secret", None, "POST JSON，包含状态、文件名和处理结果。")
+field("webhook", "telegram_enabled", "启用 Telegram 通知")
+field("webhook", "telegram_token", "Bot Token", "secret")
+field("webhook", "telegram_chat", "Chat ID", "secret")
+field("webhook", "telegram_photo", "附带成品海报")
+field("webhook", "notify_events", "触发事件", "multi", labels("success failed error", "成功 失败 异常"))
+field("webhook", "notify_timeout", "通知超时（秒）", "number", [1, 120])
+
 SECRETS = {f["key"] for f in FIELDS if f["kind"] == "secret"}
 VIRTUAL = {"auto_photo", "write_nfo"}
 
@@ -280,8 +366,8 @@ def merge(base, options):
         path = k.split(".")
         target = d
         for part in path[:-1]:
-            target = target[part]
-        target[path[-1]] = v
+            target = target.setdefault(part, {})
+        target[path[-1]] = (v or None) if k.endswith(".custom_url") else v
     for name, item, flag in [
         ("download_files", "nfo", "write_nfo"),
         ("emby_on", "actor_photo_auto", "auto_photo"),
@@ -304,7 +390,13 @@ def public(profile, opts):
     result = {}
     for f in FIELDS:
         k = f["key"]
-        value = get(d, k)
+        if k.endswith(".custom_url"):
+            v = d.get("site_configs", {}).get(k.split(".")[1], {}).get("custom_url")
+            value = v if v and pv.valid_origin(v) else ""
+        elif k.endswith(".site_prority"):
+            value = d["field_configs"].get(k.split(".")[1], {}).get("site_prority", [])
+        else:
+            value = get(d, k)
         if k in SECRETS:
             value = bool(value)
         elif k == "download_files":
@@ -325,7 +417,9 @@ def validate(values, old, profile):
         kind = f["kind"]
         choices = f["values"]
         valid = False
-        if kind == "check":
+        if kind == "origin":
+            valid = isinstance(val, str) and (not val or pv.valid_origin(val))
+        elif kind == "check":
             valid = type(val) == bool
         elif kind == "flag":
             valid = type(val) == int and val in (0, 1)
@@ -337,41 +431,41 @@ def validate(values, old, profile):
             valid = (
                 isinstance(val, list)
                 and len(val) < 150
-                and all(
-                    type(v) == str
-                    and 0 < len(v) < 180
-                    and (not choices or v in choices)
-                    for v in val
-                )
+                and all(type(v) == str and 0 < len(v) < 180 and (not choices or v in choices) for v in val)
             )
             if valid:
                 val = list(dict.fromkeys(val))
             if valid and k == "media_type":
-                valid = bool(val) and all(
-                    re.fullmatch(r"\.[a-zA-Z0-9]{1,10}", v) for v in val
-                )
+                valid = bool(val) and all(re.fullmatch(r"\.[a-zA-Z0-9]{1,10}", v) for v in val)
         else:
             valid = type(val) == str and len(val) <= 4096 and "\x00" not in val
             if valid and kind == "template":
-                render_name(val, {k: "Example" for k in VARS}, k == "folder_template")
-            if valid and val and k in ("proxy", "translate_config.llm_url", "emby_url"):
+                render_name(val, dict.fromkeys(VARS, "Example"), k == "folder_template")
+            if valid and val and k in ("proxy", "translate_config.llm_url", "emby_url", "webhook_url"):
                 url = urlsplit(val)
                 valid = url.hostname and url.scheme in (
-                    ["http", "https", "socks5", "socks5h"]
-                    if k == "proxy"
-                    else ["http", "https"]
+                    ["http", "https", "socks5", "socks5h"] if k == "proxy" else ["http", "https"]
                 )
         if not valid:
             raise ValueError("请检查「" + f["label"] + "」")
         out[k] = val
     view = public(profile, out)
     if not view["write_nfo"] and any(
-        "{" in view[k].replace("{source}", "")
-        for k in ("folder_template", "output_template")
+        "{" in view[k].replace("{source}", "") for k in ("folder_template", "output_template")
     ):
         raise ValueError("请启用 NFO 后再使用元数据变量")
     if view["use_proxy"] and not view["proxy"]:
         raise ValueError("请填写代理地址")
+    if view["trigger_enabled"] and len(out.get("webhook_token", "")) < 24:
+        raise ValueError("请设置至少 24 位触发令牌")
+    if view["webhook_enabled"] and not view["webhook_url"]:
+        raise ValueError("请配置 Webhook 地址")
+    if view["telegram_enabled"] and not (view["telegram_chat"] and view["telegram_token"]):
+        raise ValueError("请配置 Telegram Token 和 Chat ID")
+    if not view["write_nfo"] and (view["strict_metadata"] or view["wash_mode"] != "off"):
+        raise ValueError("严格校验与洗版需要生成 NFO")
+    if view["scrape_like"] == "single" and view["website_single"] in view["disabled_sites"]:
+        raise ValueError("单站模式的网站已禁用")
     return out
 
 
@@ -398,21 +492,3 @@ def render_name(template, values, folder=False):
             raise ValueError("模板不能生成空名称、隐藏路径或上级目录")
         out.append(rendered.encode()[:220].decode(errors="ignore"))
     return Path(*out)
-
-
-def ng_status(source):
-    if not NG_CONFIG.exists():
-        return False
-    try:
-        c = json.loads(NG_CONFIG.read_text())["common"]
-    except (OSError, KeyError, ValueError):
-        # A companion save may briefly leave the profile unavailable.
-        return True
-    if not c.get("watcher_enabled"):
-        return False
-    p = Path(source).resolve()
-    for rule in c["watch_dirs"]:
-        root = Path(rule["path"]).resolve()
-        if root.is_relative_to(p) or p.is_relative_to(root):
-            return True
-    return False

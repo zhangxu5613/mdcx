@@ -34,7 +34,25 @@ with TemporaryDirectory() as d:
         return r
 
     FileScraper.run = fake
-    result = run(video, profile, tmp)
+    result = run(
+        video,
+        profile,
+        tmp,
+        {
+            "field_configs.title.site_prority": ["javbus", "javdb"],
+            "site_configs.javdb.custom_url": "https://example.org",
+            "website_youma": ["javbus", "javdb"],
+        },
+    )
+    from mdcx.core.scraper import manager
+    from mdcx.config.enums import Website
+
+    assert manager.config.website_youma == [Website.JAVBUS, Website.JAVDB]
+    assert manager.config.get_site_url(Website.JAVDB) == "https://example.org"
+    assert [x.value for k, v in manager.config.field_configs.items() if k.value == "title" for x in v.site_prority] == [
+        "javbus",
+        "javdb",
+    ]
     print(mode, result, [p.name for p in tmp.glob("*.nfo")])
     assert result == (0 if mode == "success" else 2)
     assert (tmp / "TEST-123.nfo").exists() == (mode == "success")
