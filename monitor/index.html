@@ -1023,9 +1023,16 @@
         running: "刮削中",
         error: "异常",
       };
+      const statusFilters = {
+        success: ["success"],
+        failed: ["failed", "error"],
+        running: ["running"],
+        queued: ["queued", "waiting"],
+      };
       let data,
         page,
         offset = 0,
+        historyFilter = "",
         paused = false,
         timer,
         seq = 0;
@@ -1142,7 +1149,7 @@
           "</div>"
         );
       }
-      function rows(jobs) {
+      function rows(jobs, empty) {
         return (
           jobs
             .map(
@@ -1176,6 +1183,7 @@
                 "</div>",
             )
             .join("") ||
+          empty ||
           '<div class="empty"><b>暂无刮削活动记录</b><p>将视频放入 ' +
             esc(data.cfg.source) +
             '，或手动扫描该目录。记录会显示在这里。</p><a class="btn" href="#task">前往手动任务</a></div>'
@@ -1295,6 +1303,16 @@
               .join("") ||
               '<div class="empty"><b>暂无重复文件</b><p>新任务匹配到已成功刮削的视频后，会在这里显示两个路径和匹配依据。</p><a href="#task" class="btn">前往扫描</a></div>');
         } else if (page == "history") {
+          const sum = (keys) => keys.reduce((n, k) => n + (c[k] || 0), 0);
+          const tabs = [["", "全部", total]].concat(
+            Object.entries({
+              success: "成功",
+              failed: "失败",
+              running: "刮削中",
+              queued: "排队中",
+            }).map(([k, t]) => [k, t, sum(statusFilters[k])]),
+          );
+          const filtered = data.filtered_total ?? total;
           html =
             head(
               "刮削记录",
@@ -1303,14 +1321,32 @@
                 "</div>",
             ) +
             alert +
+            '<div class="filters"><div id="historyFilters" class="actions">' +
+            tabs
+              .map(
+                ([k, t, n]) =>
+                  `<button type="button" data-filter="${k}" class="${historyFilter === k ? "primary" : ""}">${t} ${n}</button>`,
+              )
+              .join("") +
+            "</div></div>" +
             section(
-              "共 " + total + " 条 · 已解决 " + (c.resolved || 0) + " 条",
+              "共 " +
+                total +
+                " 条 · 已解决 " +
+                (c.resolved || 0) +
+                " 条" +
+                (historyFilter ? " · 筛选结果 " + filtered + " 条" : ""),
               '<div class="actions">' +
                 (offset ? btn("prev", "上一页") : "") +
-                (offset + 50 < total ? btn("next", "下一页") : "") +
+                (offset + 50 < filtered ? btn("next", "下一页") : "") +
                 "</div>",
             ) +
-            rows(jobs);
+            rows(
+              jobs,
+              historyFilter
+                ? '<div class="empty"><b>当前筛选下暂无记录</b><p>切换其他状态查看刮削记录。</p></div>'
+                : "",
+            );
         } else if (page == "task") {
           html =
             head("手动任务", scan) +
@@ -1376,6 +1412,14 @@
         }
         $("view").innerHTML = html;
         if (page == "settings") wireSettings(data.options);
+        if (page == "history") {
+          for (const b of $("historyFilters").querySelectorAll("[data-filter]"))
+            b.onclick = () => {
+              historyFilter = b.dataset.filter;
+              offset = 0;
+              refresh();
+            };
+        }
       }
       const sections = {
         dedup: [
@@ -2319,7 +2363,8 @@
           const result = await request(
             "state?offset=" +
               offset +
-              (page === "duplicates" ? "&duplicates" : ""),
+              (page === "duplicates" ? "&duplicates" : "") +
+              (page === "history" && historyFilter ? "&status=" + historyFilter : ""),
           );
           if (page == "settings") result.options = await request("options");
           if (n == seq) {
@@ -2352,6 +2397,7 @@
         } else if (page === "settings" && !tab) currentTab = "common";
         if (!Object.hasOwn(pages, page)) page = "home";
         offset = 0;
+        historyFilter = "";
         $("nav").innerHTML = Object.entries(pages)
           .map(
             ([k, v]) =>

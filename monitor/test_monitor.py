@@ -312,6 +312,42 @@ class TestRouting(unittest.TestCase):
         self.assertTrue((s.MEDIA / "A/sub/TEST-123-2160" / newer.name).samefile(newer))
         self.assertEqual(self.src.read_bytes(), b"data")
 
+    def test_state_status_filter(self):
+        import time
+
+        now = time.time()
+        rows = [
+            ("s1.mp4", "success"),
+            ("s2.mp4", "success"),
+            ("f1.mp4", "failed"),
+            ("e1.mp4", "error"),
+            ("r1.mp4", "running"),
+            ("q1.mp4", "queued"),
+            ("w1.mp4", "waiting"),
+            ("d1.mp4", "duplicate"),
+        ]
+        with s.database() as db:
+            for i, (src, status) in enumerate(rows, 1):
+                db.execute(
+                    "INSERT INTO jobs(source,signature,config,status,changed) VALUES(?,?,?,?,?)",
+                    (src, str(i), "cfg", status, now + i),
+                )
+        self.assertEqual(s.state()["filtered_total"], len(rows))
+        cases = {
+            "success": {"s1.mp4", "s2.mp4"},
+            "failed": {"f1.mp4", "e1.mp4"},
+            "running": {"r1.mp4"},
+            "queued": {"q1.mp4", "w1.mp4"},
+        }
+        for status, expected in cases.items():
+            result = s.state(status=status)
+            self.assertEqual(result["filtered_total"], len(expected))
+            self.assertEqual({j["source"] for j in result["jobs"]}, expected)
+        page = s.state(offset=1, status="success")
+        self.assertEqual(page["filtered_total"], 2)
+        self.assertEqual(len(page["jobs"]), 1)
+        self.assertEqual(s.state(status="unknown")["filtered_total"], len(rows))
+
 
 if __name__ == "__main__":
     unittest.main()

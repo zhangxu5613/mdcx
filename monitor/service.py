@@ -24,6 +24,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 BASE = Path(__file__).resolve().parent
 MEDIA = Path("/media")
@@ -37,6 +38,12 @@ DEFAULT = dict(
     stable=60,
     enabled=True,
 )
+STATUS_FILTERS = {
+    "success": ("success",),
+    "failed": ("failed", "error"),
+    "running": ("running",),
+    "queued": ("queued", "waiting"),
+}
 lock = threading.RLock()
 wake = threading.Event()
 last_scan = 0
@@ -602,14 +609,21 @@ def change(data):
     wake.set()
 
 
-def state(offset=0, duplicates=False):
+def state(offset=0, duplicates=False, status=""):
     with database() as db:
         show = overrides(db).get("show_resolved", True)
+        statuses = STATUS_FILTERS.get(status)
+        clause = "1=1"
+        params = (show,)
+        if statuses:
+            clause = "status IN (" + ",".join("?" * len(statuses)) + ")"
+            params = (show, *statuses)
+        where = "(? OR status!='resolved') AND " + clause
         jobs = [
             dict(r)
             for r in db.execute(
-                "SELECT * FROM job_history WHERE ? OR status!='resolved' ORDER BY changed DESC,id DESC LIMIT 50 OFFSET ?",
-                (show, offset),
+                "SELECT * FROM job_history WHERE " + where + " ORDER BY changed DESC,id DESC LIMIT 50 OFFSET ?",
+                (*params, offset),
             )
         ]
         for j in jobs:
@@ -626,6 +640,11 @@ def state(offset=0, duplicates=False):
         counts = dict(
             db.execute("SELECT status,count(*) FROM job_history WHERE ? OR status!='resolved' GROUP BY status", (show,))
         )
+        filtered_total = (
+            db.execute("SELECT count(*) FROM job_history WHERE " + where, params).fetchone()[0]
+            if statuses
+            else sum(counts.values())
+        )
         events = [dict(r) for r in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 120")]
         week = db.execute(
             "SELECT count(*) FROM jobs WHERE status='success' AND changed>?",
@@ -640,6 +659,7 @@ def state(offset=0, duplicates=False):
             jobs=jobs,
             active=active,
             counts=counts,
+            filtered_total=filtered_total,
             events=events,
             week=week,
             last=last_scan,
@@ -749,13 +769,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply({"error": "配置加载失败，请检查当前的桌面 JSON 配置"}, 400)
         elif self.path == "/health":
             self.reply({"ok": True})
-        elif re.fullmatch(r"/state(?:\?offset=\d{1,7}(?:&duplicates)?)?", self.path):
-            self.reply(
-                state(
-                    int(self.path.split("=")[-1].split("&")[0]) if "=" in self.path else 0,
-                    self.path.endswith("&duplicates"),
-                )
-            )
+        elif urlsplit(self.path).path == "/state":
+            q = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            try:
+                offset = min(max(int(q.get("offset", ["0"])[0]), 0), 9999999)
+            except ValueError:
+                offset = 0
+            self.reply(state(offset, "duplicates" in q, q.get("status", [""])[0]))
         else:
             self.reply({}, 404)
 
