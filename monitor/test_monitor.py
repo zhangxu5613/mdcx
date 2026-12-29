@@ -404,6 +404,35 @@ class TestRouting(unittest.TestCase):
         one = s.state(status="success", q="IPZZ")["jobs"][0]
         self.assertEqual(one["elapsed"], 3.25)
 
+    def test_ids_and_chips(self):
+        import time
+
+        now = time.time()
+        with s.database() as db:
+            db.execute(
+                "INSERT INTO jobs(source,signature,config,status,changed,result,task) VALUES(?,?,?,?,?,?,?)",
+                ("A-001.mp4", "c1", "cfg", "success", now + 1, "/out/A-001.mp4", 7),
+            )
+            db.execute(
+                "INSERT INTO jobs(source,signature,config,status,changed,result,task) VALUES(?,?,?,?,?,?,?)",
+                ("B-002.mp4", "c2", "cfg", "success", now + 2, "/out/B-002.mp4", None),
+            )
+            db.execute(
+                "INSERT INTO jobs(source,signature,config,status,changed,result,task) VALUES(?,?,?,?,?,?,?)",
+                ("C-003.mp4", "c3", "cfg", "failed", now + 3, "", 7),
+            )
+            db.execute("INSERT INTO subtitles(job,status,note) VALUES(?,?,?)", (1, "done", "ok"))
+        self.assertEqual(s.ids(), [3, 2, 1])
+        self.assertEqual(s.ids(status="success,failed"), [3, 2, 1])
+        self.assertEqual(s.ids(task="7"), [3, 1])
+        self.assertEqual(s.ids(q="B-002"), [2])
+        self.assertEqual(s.ids(no_subtitle=True), [3, 2])
+        self.assertEqual(s.ids(no_result=True), [3])
+        self.assertEqual(s.ids(manual=True), [3, 1])
+        self.assertEqual(s.ids(status="success", manual=True), [1])
+        self.assertEqual(s.state(no_subtitle=True)["filtered_total"], 2)
+        self.assertEqual(s.state(manual=True)["filtered_total"], 2)
+
     def test_browse(self):
         root = s.browse("")
         self.assertIn("in", [f["name"] for f in root["folders"]])

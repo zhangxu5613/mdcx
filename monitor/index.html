@@ -1792,6 +1792,7 @@
         timer,
         seq = 0;
       const selectedJobs = new Set();
+      let selectedAllFiltered = false;
       const dt = (t) =>
         t
           ? new Date(t * 1000).toLocaleString("zh-CN", { hour12: false })
@@ -1987,6 +1988,17 @@
         if (historyMulti.size) return [...historyMulti].join(",");
         return historyFilter || "";
       }
+      function historyParams() {
+        const p = new URLSearchParams();
+        const st = historyStatusParam();
+        if (st) p.set("status", st);
+        if (historyTask) p.set("task", historyTask);
+        if (historyQuery) p.set("q", historyQuery);
+        if (historyChips.noSubtitle) p.set("no_subtitle", "1");
+        if (historyChips.noResult) p.set("no_result", "1");
+        if (historyChips.manual) p.set("manual", "1");
+        return p.toString();
+      }
       function ngShow(key) {
         return historyCols[key] !== false;
       }
@@ -2000,14 +2012,6 @@
         if (ngShow("status")) parts.push("96px");
         parts.push("44px");
         return parts.join(" ");
-      }
-      function ngVisible(jobs) {
-        return jobs.filter(
-          (j) =>
-            !(historyChips.noSubtitle && j.subtitle) &&
-            !(historyChips.noResult && j.result) &&
-            !(historyChips.manual && !j.task),
-        );
       }
       function ngTable(jobs, allSelected) {
         const colStyle = "grid-template-columns:" + ngCols();
@@ -2147,7 +2151,7 @@
         const c = data.counts;
         const total = Object.values(c).reduce((a, b) => a + b, 0);
         const filtered = data.filtered_total ?? total;
-        const jobs = ngVisible(data.jobs || []);
+        const jobs = data.jobs || [];
         const allSelected = jobs.length > 0 && jobs.every((j) => selectedJobs.has(j.id));
         const status = historyStatusParam();
         const chips = [
@@ -2175,7 +2179,9 @@
           '<button type="button" class="ng-btn" data-act="delete">' +
           icon("trash") +
           "删除选中" +
-          (selectedJobs.size ? " (" + selectedJobs.size + ")" : "") +
+          (selectedJobs.size
+            ? " (" + selectedJobs.size.toLocaleString("zh-CN") + ")"
+            : "") +
           "</button></div></div>" +
           '<div class="ng-tabs">' +
           statusTabs
@@ -2261,6 +2267,11 @@
                 "</button>",
             )
             .join("") +
+          '<button type="button" class="ng-chip' +
+          (selectedAllFiltered ? " on" : "") +
+          '" data-act="selectAllFiltered">选中所有 ' +
+          filtered.toLocaleString("zh-CN") +
+          ' 条</button>' +
           '</div><div class="ng-view"><span class="sub">封面</span><div class="ng-size">' +
           [
             ["small", "小"],
@@ -2288,12 +2299,13 @@
           '">海报</button></div></div></div>' +
           (selectedJobs.size
             ? '<div class="ng-selbar"><b>已选 ' +
-              selectedJobs.size +
+              selectedJobs.size.toLocaleString("zh-CN") +
               ' 项</b>' +
+              (selectedAllFiltered ? "<span>已选中全部筛选结果</span>" : "") +
               '<button type="button" class="ng-btn" data-act="retrySelected">批量重试</button>' +
               '<button type="button" class="ng-btn" data-act="subtitleSelected">批量补字幕</button>' +
               '<button type="button" class="ng-btn" data-act="delete">删除选中</button>' +
-              '<button type="button" class="ng-btn" data-act="selectAll">取消选择</button></div>'
+              '<button type="button" class="ng-btn" data-act="clearSelection">取消选择</button></div>'
             : "") +
           (historyTask
             ? '<div class="ng-bar"><div class="ng-chips"><span class="sub">当前任务筛选：#' +
@@ -2337,6 +2349,7 @@
         const all = $("ngCheckAll");
         if (all)
           all.onchange = () => {
+            selectedAllFiltered = false;
             for (const b of document.querySelectorAll("#view input.pick[data-id]")) {
               b.checked = all.checked;
               const id = Number(b.dataset.id);
@@ -2378,7 +2391,8 @@
           b.onclick = () => {
             const k = b.dataset.chip;
             historyChips[k] = !historyChips[k];
-            render();
+            offset = 0;
+            refresh();
           };
         for (const b of document.querySelectorAll("#view [data-size]"))
           b.onclick = () => {
@@ -3725,6 +3739,18 @@
         }
       }
       $("pickerConfirm").onclick = createTask;
+      async function selectAllFiltered() {
+        try {
+          const res = await request("ids?" + historyParams());
+          selectedJobs.clear();
+          for (const id of res.ids) selectedJobs.add(id);
+          selectedAllFiltered = true;
+          render();
+          toast("已选中全部 " + res.ids.length + " 条筛选结果");
+        } catch (e) {
+          toast(e.message);
+        }
+      }
       async function refresh() {
         const n = ++seq;
         try {
@@ -3732,15 +3758,7 @@
             "state?offset=" +
               offset +
               (page === "duplicates" ? "&duplicates" : "") +
-              (page === "history" && historyStatusParam()
-                ? "&status=" + encodeURIComponent(historyStatusParam())
-                : "") +
-              (page === "history" && historyTask
-                ? "&task=" + encodeURIComponent(historyTask)
-                : "") +
-              (page === "history" && historyQuery
-                ? "&q=" + encodeURIComponent(historyQuery)
-                : ""),
+              (page === "history" && historyParams() ? "&" + historyParams() : ""),
           );
           if (page == "settings") result.options = await request("options");
           if (n == seq) {
@@ -3781,6 +3799,7 @@
         historyChips = { noSubtitle: false, noResult: false, manual: false };
         historyTask = page === "history" && /^\d+$/.test(tab || "") ? tab : "";
         selectedJobs.clear();
+        selectedAllFiltered = false;
         $("nav").innerHTML = Object.entries(pages)
           .map(
             ([k, v]) =>
@@ -3814,6 +3833,7 @@
           const id = Number(e.target.dataset.id);
           if (e.target.checked) selectedJobs.add(id);
           else selectedJobs.delete(id);
+          selectedAllFiltered = false;
           render();
           return;
         }
@@ -3828,7 +3848,12 @@
         } else if (a == "detailClose") $("detail").close();
         else if (a == "pickFolder") openPicker("folder");
         else if (a == "pickFile") openPicker("file");
-        else if (a == "selectAll") {
+        else if (a == "selectAllFiltered") selectAllFiltered();
+        else if (a == "clearSelection") {
+          selectedJobs.clear();
+          selectedAllFiltered = false;
+          render();
+        } else if (a == "selectAll") {
           const boxes = [...document.querySelectorAll("#view input.pick[data-id]")];
           const all = boxes.length > 0 && boxes.every((b) => b.checked);
           for (const b of boxes) {
@@ -3837,6 +3862,7 @@
             if (all) selectedJobs.delete(id);
             else selectedJobs.add(id);
           }
+          selectedAllFiltered = false;
           render();
         } else if (a == "retrySelected" || a == "subtitleSelected") {
           if (!selectedJobs.size) {
@@ -3846,6 +3872,7 @@
           const retry = a == "retrySelected";
           const ids = [...selectedJobs];
           selectedJobs.clear();
+          selectedAllFiltered = false;
           act(
             { action: retry ? "retry" : "subtitle", ids },
             retry ? "已安排批量重试" : "已安排批量下载字幕",
@@ -3858,6 +3885,7 @@
           if (confirm("确定删除选中的 " + selectedJobs.size + " 条刮削记录？此操作不可恢复。")) {
             const ids = [...selectedJobs];
             selectedJobs.clear();
+            selectedAllFiltered = false;
             act({ action: "delete", ids }, "已删除 " + ids.length + " 条记录");
           }
         } else if (a == "clearTask") {

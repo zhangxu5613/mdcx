@@ -829,29 +829,46 @@ def detail(job_id):
         return dict(job=item, logs=logs)
 
 
-def state(offset=0, duplicates=False, status="", task="", q=""):
+def history_where(db, status="", task="", q="", no_subtitle=False, no_result=False, manual=False):
+    show = overrides(db).get("show_resolved", True)
+    statuses = set()
+    for key in ([s.strip() for s in status.split(",")] if status else []):
+        statuses.update(STATUS_FILTERS.get(key, ()))
+    clauses = ["(? OR status!='resolved')"]
+    params = [show]
+    if statuses:
+        clauses.append("status IN (" + ",".join("?" * len(statuses)) + ")")
+        params.extend(sorted(statuses))
+    if task:
+        try:
+            clauses.append("task=?")
+            params.append(int(task))
+        except ValueError:
+            clauses.append("1=0")
+    q = q.strip()
+    if q:
+        like = "%" + q + "%"
+        clauses.append("(source LIKE ? OR result LIKE ? OR note LIKE ? OR CAST(task AS TEXT)=?)")
+        params.extend([like, like, like, q])
+    if no_subtitle:
+        clauses.append("NOT (status='success' AND result!='' AND id IN (SELECT job FROM subtitles))")
+    if no_result:
+        clauses.append("(result IS NULL OR result='')")
+    if manual:
+        clauses.append("task IS NOT NULL")
+    return " AND ".join(clauses), params, statuses
+
+
+def ids(status="", task="", q="", no_subtitle=False, no_result=False, manual=False):
+    with database() as db:
+        where, params, _ = history_where(db, status, task, q, no_subtitle, no_result, manual)
+        return [r[0] for r in db.execute("SELECT id FROM job_history WHERE " + where + " ORDER BY changed DESC,id DESC", params)]
+
+
+def state(offset=0, duplicates=False, status="", task="", q="", no_subtitle=False, no_result=False, manual=False):
     with database() as db:
         show = overrides(db).get("show_resolved", True)
-        statuses = set()
-        for key in ([s.strip() for s in status.split(",")] if status else []):
-            statuses.update(STATUS_FILTERS.get(key, ()))
-        clauses = ["(? OR status!='resolved')"]
-        params = [show]
-        if statuses:
-            clauses.append("status IN (" + ",".join("?" * len(statuses)) + ")")
-            params.extend(sorted(statuses))
-        if task:
-            try:
-                clauses.append("task=?")
-                params.append(int(task))
-            except ValueError:
-                clauses.append("1=0")
-        q = q.strip()
-        if q:
-            like = "%" + q + "%"
-            clauses.append("(source LIKE ? OR result LIKE ? OR note LIKE ? OR CAST(task AS TEXT)=?)")
-            params.extend([like, like, like, q])
-        where = " AND ".join(clauses)
+        where, params, statuses = history_where(db, status, task, q, no_subtitle, no_result, manual)
         jobs = [
             dict(r)
             for r in db.execute(
@@ -886,7 +903,7 @@ def state(offset=0, duplicates=False, status="", task="", q=""):
         )
         filtered_total = (
             db.execute("SELECT count(*) FROM job_history WHERE " + where, params).fetchone()[0]
-            if statuses or task or q
+            if statuses or task or q or no_subtitle or no_result or manual
             else sum(counts.values())
         )
         tasks = [dict(r, stats={}) for r in db.execute("SELECT * FROM tasks ORDER BY id DESC LIMIT 100")]
@@ -1032,7 +1049,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     q.get("status", [""])[0],
                     q.get("task", [""])[0],
                     q.get("q", [""])[0],
+                    "no_subtitle" in q,
+                    "no_result" in q,
+                    "manual" in q,
                 )
+            )
+        elif parts.path == "/ids":
+            q = parse_qs(parts.query, keep_blank_values=True)
+            self.reply(
+                {
+                    "ids": ids(
+                        q.get("status", [""])[0],
+                        q.get("task", [""])[0],
+                        q.get("q", [""])[0],
+                        "no_subtitle" in q,
+                        "no_result" in q,
+                        "manual" in q,
+                    )
+                }
             )
         elif parts.path == "/browse":
             q = parse_qs(parts.query, keep_blank_values=True)
@@ -1061,7 +1095,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply({}, 403)
         try:
             size = int(self.headers["Content-Length"])
-            if not 0 < size < 65536:
+            if not 0 < size < 1048576:
                 raise ValueError("请求长度错误")
             data = json.loads(self.rfile.read(size))
             if data["action"] in ("probe", "lookup"):
