@@ -7,9 +7,9 @@ if __package__:
 else:
     import options as opt
 if __package__:
-    from . import features, dedup, cleanup
+    from . import features, dedup, cleanup, subtitles
 else:
-    import features, dedup, cleanup
+    import features, dedup, cleanup, subtitles
 import contextlib
 import hmac
 import http.server
@@ -75,6 +75,7 @@ def initialize():
         """)
         dedup.initialize(db)
         cleanup.initialize(db)
+        subtitles.initialize(db)
         db.execute("INSERT OR IGNORE INTO settings VALUES(1,?)", (json.dumps(DEFAULT),))
         db.execute("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)")
         if not db.execute("SELECT 1 FROM migrations WHERE name='catalog42'").fetchone():
@@ -495,6 +496,8 @@ def process_one(runner=scrape):
             (status, result, note, time.time(), row["id"]),
         )
         dedup.finish(db, row, status, result, cfg.get("_match"))
+        if settings["subtitle_auto"] and status == "success" and result:
+            subtitles.queue(db, row["id"])
         log(db, row["source"] + " · " + note + " " + result)
     if settings["telegram_enabled"] or settings["webhook_enabled"]:
         failures = features.notify(settings, row["source"], status, result, note)
@@ -577,6 +580,13 @@ def change(data):
             )
             scanning = True
             log(db, "单独刮削 #" + str(job["id"]))
+        elif action == "subtitle":
+            job = int(data["id"])
+            if not db.execute(
+                "SELECT 1 FROM jobs WHERE id=? AND config=? AND status='success' AND result!=''", (job, key(cfg))
+            ).fetchone():
+                raise ValueError("仅支持当前目录的成功输出")
+            subtitles.queue(db, job)
         elif action == "retry":
             cleanup.remember(db, int(data["id"]))
             count = db.execute(
@@ -602,6 +612,11 @@ def state(offset=0, duplicates=False):
                 (show, offset),
             )
         ]
+        for j in jobs:
+            if j["status"] == "success" and j["result"]:
+                sub = db.execute("SELECT status,note FROM subtitles WHERE job=?", (j["id"],)).fetchone()
+                if sub:
+                    j["subtitle"] = dict(sub)
         active = [
             dict(r)
             for r in db.execute(
@@ -786,7 +801,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 if __name__ == "__main__":
     initialize()
     threading.Thread(target=scheduled_probes, daemon=True).start()
-    for fn in (scan, process_one):
+    for fn in (scan, process_one, lambda: subtitles.process(sys.modules[__name__])):
         threading.Thread(target=loop, args=(fn,), daemon=True).start()
     SOCK.unlink(missing_ok=True)
     with socketserver.ThreadingUnixStreamServer(str(SOCK), Handler) as server:

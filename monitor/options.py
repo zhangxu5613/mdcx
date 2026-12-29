@@ -5,7 +5,15 @@ from pathlib import Path
 from string import Formatter
 from urllib.parse import urlsplit
 
+if __package__:
+    from .subtitles import LANG
+else:
+    from subtitles import LANG
+
 CUSTOM = dict(
+    subtitle_auto=False,
+    subtitle_languages=["zh-CN", "zh-TW"],
+    subtitle_skip=True,
     min_mb=0,
     exclude=[],
     recurse=True,
@@ -455,6 +463,21 @@ field(
 )
 field("dedup", "cleanup_empty", "清理失败目录中的空文件夹", help="清理链接后逐层移除空目录，保留 B 根目录和非空目录。")
 field("dedup", "show_resolved", "显示已解决的历史失败记录", help="关闭只隐藏已解决记录，仍保留历史和关联的成功任务。")
+field(
+    "subtitles",
+    "subtitle_auto",
+    "刮削成功后自动下载字幕",
+    help="仅向 Subtitle Cat 查询番号，不上传原视频。手动补下无需打开此开关。",
+)
+field(
+    "subtitles",
+    "subtitle_languages",
+    "字幕语言优先级",
+    "order",
+    LANG,
+    "勾选允许的语言，用箭头排序。仅下载优先级最高的可用字幕。",
+)
+field("subtitles", "subtitle_skip", "已有外挂字幕时跳过", help="关闭后可补充其他语言。已有的同名字幕始终保留。")
 SECRETS = {f["key"] for f in FIELDS if f["kind"] == "secret"}
 VIRTUAL = {"auto_photo", "write_nfo", *ACTOR_FLAGS}
 
@@ -617,6 +640,8 @@ def validate(values, old, profile):
                 rule[key] = value
         out["rules"] = rules
     view = public(profile, out)
+    if not view["subtitle_languages"]:
+        raise ValueError("请至少选择一种字幕语言")
     if view["enrich_actors"] and not view["write_nfo"]:
         raise ValueError("演员补全需要开启 NFO")
     if not view["write_nfo"] and any(
