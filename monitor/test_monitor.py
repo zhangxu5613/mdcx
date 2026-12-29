@@ -167,6 +167,53 @@ class TestRouting(unittest.TestCase):
             with self.assertRaises(ValueError):
                 s.paths(dict(s.DEFAULT, success=target))
 
+    def test_media_root(self):
+        s.change(dict(s.DEFAULT, source=str(s.MEDIA), action="save"))
+        video = s.MEDIA / "root.mp4"
+        video.write_bytes(b"video")
+        for folder in ("A/deep", "B/deep", ".mdcx-tmp/active"):
+            dest = s.MEDIA / folder
+            dest.mkdir(parents=True)
+            (dest / "ignore.mp4").write_bytes(b"ignore")
+        self.ready()
+        self.assertEqual(s.state()["counts"], {"queued": 2})
+
+        def runner(p):
+            return success(p) if p.name == video.name else (False, "failure")
+
+        self.assertTrue(s.process_one(runner))
+        self.assertTrue(s.process_one(runner))
+        self.assertTrue(video.samefile(s.MEDIA / "A/root/root.mp4"))
+        self.assertTrue(self.src.samefile(s.MEDIA / "B/in/sub/TEST-123/TEST-123.mp4"))
+        s.scan(True)
+        self.ready()
+        self.assertEqual(s.state()["counts"], {"success": 1, "failed": 1})
+
+    def test_exact_exclusions(self):
+        cfg = dict(s.DEFAULT, source=str(s.MEDIA), success=str(s.MEDIA / "out/A"), failure=str(s.MEDIA / "out/B"))
+        s.change(dict(cfg, action="save"))
+        for folder in ("out/A", "out/B", "in/A", "in/B", "out/other"):
+            path = s.MEDIA / folder
+            path.mkdir(parents=True, exist_ok=True)
+            (path / "sample.mp4").write_bytes(b"video")
+        self.ready()
+        self.assertEqual(s.state()["counts"], {"queued": 4})
+        with self.assertRaises(ValueError):
+            s.place({"source": str(s.MEDIA / "out/A/sample.mp4")}, cfg, success)
+        for target in [s.MEDIA, s.MEDIA / "out", s.MEDIA / "out/A/more", s.MEDIA / "out/A"]:
+            with self.assertRaises(ValueError):
+                s.paths(dict(cfg, failure=str(target)))
+
+    def test_nested_mounts(self):
+        cfg = dict(s.DEFAULT, source=str(s.MEDIA))
+        with patch.object(s, "submounts", return_value={s.MEDIA / "A"}):
+            with self.assertRaisesRegex(ValueError, "独立挂载"):
+                s.paths(cfg)
+        with patch.object(s, "submounts", return_value={s.MEDIA / "in"}):
+            s.change(dict(cfg, action="save"))
+            self.ready()
+            self.assertEqual(s.state()["counts"], {})
+
     def test_ignore(self):
         self.src.with_name("link.mp4").symlink_to(self.src)
         self.src.with_name("file.mp4.part").touch()

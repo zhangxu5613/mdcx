@@ -31,7 +31,7 @@ STATE = Path("/state")
 PROFILE = Path("/profile")
 SOCK = Path("/socket/monitor.sock")
 DEFAULT = dict(
-    source="/media/incoming",
+    source="/media",
     success="/media/A",
     failure="/media/B",
     stable=60,
@@ -139,26 +139,49 @@ def log(db, msg):
     db.execute("DELETE FROM events WHERE rowid <= (SELECT max(rowid) - 500 FROM events)")
 
 
+def submounts():
+    """st_dev alone cannot distinguish two bind mounts of the same device."""
+    info = Path("/proc/self/mountinfo")
+    if not info.is_file():
+        return set()
+    mounts = set()
+    for line in info.read_bytes().splitlines():
+        raw = re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m[1], 8)]), line.split()[4])
+        path = Path(os.fsdecode(raw))
+        if path != MEDIA and path.is_relative_to(MEDIA):
+            mounts.add(path)
+    return mounts
+
+
+def exclusions(cfg):
+    return {Path(cfg["success"]), Path(cfg["failure"]), MEDIA / ".mdcx-tmp"}
+
+
 def paths(cfg):
     roots = []
     for key in ("source", "success", "failure"):
         p = Path(cfg[key])
         if (
             not p.is_relative_to(MEDIA)
-            or p == MEDIA
+            or (p == MEDIA and key != "source")
             or ".." in p.parts
             or p.resolve() != p
             or any(t.startswith(".") for t in p.relative_to(MEDIA).parts)
         ):
             raise ValueError("目录必须在 /media 下，不可使用隐藏路径、上级路径或软链接")
-        if any(p.is_relative_to(q) or q.is_relative_to(p) for q in roots):
-            raise ValueError("监控、成功和失败目录必须分开，且不能互相嵌套")
+        if any(p.is_relative_to(q) or q.is_relative_to(p) for q in roots if q != MEDIA):
+            raise ValueError("输出目录不能相同或嵌套，只有监控 /media 时允许包含输出目录")
         roots.append(p)
     if not roots[0].is_dir():
         raise ValueError("监控目录不存在，请先在服务器创建")
+    for mount in submounts():
+        if any(p.is_relative_to(mount) for p in [*roots, MEDIA / ".mdcx-tmp"]) or any(
+            mount.is_relative_to(p) for p in [*roots[1:], MEDIA / ".mdcx-tmp"]
+        ):
+            raise ValueError("检测到独立挂载 " + str(mount) + "，硬链接需要只挂载一次共同父目录 /media")
     for p in roots[1:]:
         p.mkdir(parents=True, exist_ok=True)
-        if p.stat().st_dev != roots[0].stat().st_dev:
+        if p.stat().st_dev != roots[0].stat().st_dev or p.stat().st_dev != MEDIA.stat().st_dev:
             raise ValueError("硬链接要求三个目录在同一文件系统")
     return roots
 
@@ -217,21 +240,26 @@ def scan(manual=False):
         def onerror(e):
             raise e
 
+        mounts = submounts()
+        skip = exclusions(cfg) | mounts
         for folder, dirs, files in (
             item for root in directories(cfg, options) for item in os.walk(root, onerror=onerror)
         ):
+            parent = Path(folder)
             dirs[:] = [
                 d
                 for d in dirs
                 if options["recurse"]
+                and parent / d not in skip
                 and d not in options["blocked_dirs"]
                 and not d.startswith(".")
                 and not d.endswith((".part", ".tmp", ".downloading"))
             ]
             for name in files:
-                p = Path(folder) / name
+                p = parent / name
                 if (
-                    name.startswith(".")
+                    p in skip
+                    or name.startswith(".")
                     or p.suffix.lower() not in extensions
                     or any(word.casefold() in name.casefold() for word in options["exclude"])
                     or (options["skip_existing"] and p.with_suffix(".nfo").is_file())
@@ -294,6 +322,8 @@ def scrape(p, options=None):
 def place(row, cfg, runner=scrape):
     src = Path(row["source"])
     root, a, b = paths(cfg)
+    if any(src.is_relative_to(p) for p in exclusions(cfg) | submounts()):
+        raise ValueError("输出、临时目录及独立挂载内的文件不能作为源视频")
     if not src.is_relative_to(root):
         root = next(p for p in directories(cfg, cfg["options"]) if src.is_relative_to(p))
         a, b = a / root.name, b / root.name

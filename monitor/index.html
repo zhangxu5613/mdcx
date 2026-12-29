@@ -1262,6 +1262,11 @@
                   "</small></div></div>",
               )
               .join("") +
+            (f.source.replace(/\/+$/, "") === "/media"
+              ? '<p class="hint">自动排除 ' +
+                [f.success, f.failure, "/media/.mdcx-tmp"].map(esc).join("、") +
+                " 及其全部子目录。</p>"
+              : "") +
             section("最近输出") +
             rows(jobs.filter((j) => j.result));
         } else if (page == "logs") {
@@ -1292,7 +1297,7 @@
         ],
         "watch-dir": [
           "监控目录",
-          "定期扫描新增或已修改文件。多个监控目录共享同一套刮削规则。",
+          "Docker 只挂载一次共同父目录到 /media。请勿将源目录、A、B 分开挂载。",
         ],
         download: [
           "下载选项",
@@ -1701,7 +1706,11 @@
             "失败目录 B",
             "重试成功后只移除本服务创建的对应失败链接。",
           ],
-          ["source", "监控目录", "必须是 /media 下已有的独立目录。"],
+          [
+            "source",
+            "监控目录",
+            "填写 /media 可监控根目录及其子目录，自动跳过成功、失败和临时目录。也可指定已有子目录。",
+          ],
           [
             "stable",
             "文件稳定时间（秒）",
