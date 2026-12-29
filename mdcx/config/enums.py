@@ -484,6 +484,14 @@ class SuffixSort(Enum):
 
 
 class Website(Enum):
+    AVBASE = "avbase"
+    AVMOO = "avmoo"
+    CARIB = "carib"
+    HBOX_JP = "hbox_jp"
+    MISS_AV = "miss_av"
+    STASHDB = "stashdb"
+    XIAO_HUANG_SHU = "xiao_huang_shu"
+
     AIRAV_CC = "airav_cc"
     AVSEX = "avsex"
     AVSOX = "avsox"

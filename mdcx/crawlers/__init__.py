@@ -1,6 +1,7 @@
 from collections.abc import Callable
 
 from ..config.models import Website
+from .. import catalog
 from . import (
     airav_cc,
     cableav,
@@ -77,6 +78,7 @@ CRAWLER_FUNCS: list[tuple[Website, Callable]] = [
 ]
 
 
+CRAWLER_FUNCS.extend((Website(key), catalog.crawler(key)) for key in catalog.MOVIES)
 register_crawler(DmmCrawler)
 register_crawler(JavdbCrawler)
 register_crawler(JavfreeCrawler)

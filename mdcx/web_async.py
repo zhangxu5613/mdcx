@@ -1,4 +1,5 @@
 import asyncio
+from .catalog import scoped_request
 import random
 from collections.abc import Callable
 from io import BytesIO
@@ -113,6 +114,7 @@ class AsyncWebClient:
 
         return headers
 
+    @scoped_request
     async def request(
         self,
         method: HttpMethod,

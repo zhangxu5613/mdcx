@@ -142,6 +142,8 @@ class FileScraper:
         for field in ManualConfig.REDUCED_FIELDS:
             f_config = self.config.get_field_config(field)
             f_sites = [site for site in f_config.site_prority if site in type_sites]
+            if getattr(self.crawler_provider, "category_first", False) and isinstance(type_sites, list):
+                f_sites = [s for s in type_sites if s in f_sites]
             if not f_sites and len(type_sites) == 1:
                 f_sites = list(type_sites)
             lines.append(f"    📌 {field.value}: {self._format_sites(f_sites)}")
@@ -256,6 +258,8 @@ class FileScraper:
             # 获取该字段的优先级列表
             f_config = self.config.get_field_config(field)
             f_sites = [s for s in f_config.site_prority if s in type_sites]
+            if getattr(self.crawler_provider, "category_first", False) and isinstance(type_sites, list):
+                f_sites = [s for s in type_sites if s in f_sites]
             if not f_sites and len(type_sites) == 1:
                 # 单站点刮削时，若当前字段优先级里未显式配置该站点，仍直接使用所选站点。
                 f_sites = list(type_sites)
@@ -442,7 +446,10 @@ class FileScraper:
 
         # ================================================网站规则添加开始================================================
 
-        if website is None:  # 从全部网站刮削
+        category = getattr(self.crawler_provider, "category", lambda _: None)(file_number)
+        if website is None and category:
+            res = await self._call_crawlers(task_input, getattr(self.config, "website_" + category))
+        elif website is None:  # 从全部网站刮削
             # =======================================================================先判断是不是国产，避免浪费时间
             if (
                 mosaic == "国产"

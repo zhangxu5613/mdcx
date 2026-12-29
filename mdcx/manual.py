@@ -1,7 +1,7 @@
 from .config.enums import Website
 from .gen.field_enums import CrawlerResultFields
 
-_DISABLED_WEBSITES = {"airav_cc", "avsex", "avsox"}
+_DISABLED_WEBSITES = {"avsex"}
 
 
 class ManualConfig:

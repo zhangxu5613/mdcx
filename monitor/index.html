@@ -569,6 +569,71 @@
         background: var(--rose);
         color: var(--red);
       }
+      .sortCategory {
+        margin: 10px 0;
+        padding: 12px;
+        background: var(--bg);
+        border-radius: 8px;
+      }
+      .sortCategory summary {
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .station {
+        display: grid;
+        gap: 12px;
+        margin: 12px 0;
+        overflow-wrap: anywhere;
+      }
+      .station label {
+        display: block;
+      }
+      .station input:not([type="checkbox"]) {
+        display: block;
+        background: var(--paper);
+        color: inherit;
+        padding: 8px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        width: 100%;
+        min-width: 0;
+        margin: 5px 0;
+      }
+      .station .limits {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+      }
+      .station .limits label {
+        min-width: 0;
+        font-size: 12px;
+      }
+      .station .lookup {
+        background: var(--shade);
+        padding: 10px;
+        border-radius: 8px;
+      }
+      .station .actions input {
+        flex: 1;
+      }
+      .station .field {
+        display: block;
+      }
+      .provider summary {
+        cursor: pointer;
+        font-size: 13px;
+        margin: 12px 0;
+      }
+      .actorCards {
+        margin: 18px 0;
+      }
+      .station small {
+        color: var(--sub);
+      }
+      .provider:has(.sitePanel:not([hidden])),
+      .actorCard:has(details[open]) {
+        grid-column: 1/-1;
+      }
       .sitePanel {
         padding-top: 14px;
         border-top: 1px solid var(--line);
@@ -1240,7 +1305,11 @@
         watermark: ["封面水印", "选择需要添加标识的图片和角标位置。"],
         providers: [
           "数据源",
-          "配置网站适用的影片类型和字段优先级。演员数据源在「演员与媒体库」，Cookie 和令牌在「网络代理」。",
+          "配置网站适用的影片类型和字段优先级。点击「配置」可查看命中统计、编辑单站参数，新增站点支持直接查询。",
+        ],
+        actors: [
+          "演员数据源",
+          "配置演员资料和照片来源。Gfriends、Graphis 的同步设置在演员与媒体库。ThePornDB 与影片源共用网络代理页的令牌。",
         ],
         priorities: [
           "字段优先级",
@@ -1277,6 +1346,146 @@
       };
       let settingsDirty = false,
         currentTab = "common";
+      function performanceLine(o, id) {
+        const r = o.metrics[id];
+        return r
+          ? `<p class="hint">查询 ${r.total} 次 · 命中 ${r.hits} 次 · 平均 ${Math.round(r.elapsed / r.total)} ms<br>最近 ${esc(r.last)} · ${dt(r.updated)}</p>`
+          : '<p class="hint">尚无刮削记录</p>';
+      }
+      function station(o, id, person = false) {
+        const r = o.rules[id] || {};
+        const supports = person
+          ? Object.hasOwn(o.actor_names, id)
+          : o.added.includes(id);
+        const num = (key, label, min, max, d) =>
+          `<label>${label}<input data-option="${key}" type="number" min="${min}" max="${max}" value="${r[key] ?? d}"></label>`;
+        const secret = (key, label) =>
+          `<label>${label}<input data-option="${key}" type="password" autocomplete="new-password" placeholder="${r[key] ? "已配置 · 留空保留" : "未配置"}"></label>${r[key] ? '<label><input type="checkbox" data-clear="' + key + '"> 清除已保存的值</label>' : ""}`;
+        return `<div data-station="${id}" class="station">
+ ${supports ? `<div class="lookup"><strong>实际查询</strong><div class="actions"><input type="text" placeholder="${person ? "演员姓名" : id === "hbox_jp" ? "HBOX-内容编号" : "输入番号"}" maxlength="100" aria-label="${person ? "演员姓名" : "影片番号"}"><button type="button" data-lookup>查询</button></div><div role="status" class="hint">使用已保存的设置，仅查询元数据。</div></div>` : ""}
+ ${person ? `<label><input data-option="direct" type="checkbox" ${r.direct ? "checked" : ""}> 不使用全局代理</label>` : ""}
+ ${
+   !person || supports
+     ? `${secret("proxy", "独立代理 · 留空继承全局设置")}
+ <label>User-Agent<input data-option="ua" type="text" value="${esc(r.ua || "")}" placeholder="默认"></label>
+ ${!person ? secret("cookie", "Cookie") : ""}
+ <div class="limits">${num("delay", "冷却（秒）", 0, 120, 0)}${num("parallel", "最大并发", 1, 16, 3)}${num("retry", "重试次数", -1, 10, -1)}</div>
+ <small>重试次数为 -1 时跟随全局设置。</small>`
+     : ""
+ }
+ ${
+   !person
+     ? `<details><summary>屏蔽返回字段</summary><div class="checks">${Object.entries(
+         o.metadata,
+       )
+         .map(
+           ([k, v]) =>
+             `<label><input data-block value="${k}" type="checkbox" ${r.blocked?.includes(k) ? "checked" : ""}> ${esc(v)}</label>`,
+         )
+         .join("")}</div></details>`
+     : ""
+ }
+ </div>`;
+      }
+      function readStations(o) {
+        const out = {};
+        for (const box of document.querySelectorAll("[data-station]")) {
+          const id = box.dataset.station,
+            old = o.rules[id] || {},
+            patch = {};
+          for (const e of box.querySelectorAll("[data-option]")) {
+            const k = e.dataset.option;
+            if (e.type === "password") {
+              if (box.querySelector('[data-clear="' + k + '"]')?.checked)
+                patch[k] = "";
+              else if (e.value) patch[k] = e.value.trim();
+              continue;
+            }
+            const v =
+              e.type === "checkbox"
+                ? e.checked
+                : e.type === "number"
+                  ? Number(e.value)
+                  : e.value.trim();
+            if (
+              v !==
+              (old[k] ??
+                { delay: 0, parallel: 3, retry: -1, direct: false, ua: "" }[k])
+            )
+              patch[k] = v;
+          }
+          const blocked = [...box.querySelectorAll("[data-block]:checked")].map(
+            (e) => e.value,
+          );
+          if (JSON.stringify(blocked) !== JSON.stringify(old.blocked || []))
+            patch.blocked = blocked;
+          if (Object.keys(patch).length) out[id] = patch;
+        }
+        return out;
+      }
+      function wireCatalog(o) {
+        for (const btn of document.querySelectorAll("[data-lookup]")) {
+          const box = btn.closest(".lookup"),
+            msg = box.querySelector(".hint"),
+            input = box.querySelector("input");
+          input.oninput = (e) => e.stopPropagation();
+          input.onkeydown = (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              btn.click();
+            }
+          };
+          btn.onclick = async () => {
+            if (!input.value.trim()) {
+              input.focus();
+              return;
+            }
+            btn.disabled = true;
+            msg.textContent = "查询中…";
+            try {
+              const r = await request("action", {
+                action: "lookup",
+                site: box.closest("[data-station]").dataset.station,
+                query: input.value.trim(),
+              });
+              msg.textContent = [
+                r.status,
+                r.ms + " ms",
+                r.summary,
+                r.date,
+                r.fields.length ? r.fields.length + " 个字段" : "",
+              ]
+                .filter(Boolean)
+                .join(" · ");
+            } catch (e) {
+              msg.textContent = e.message;
+            } finally {
+              btn.disabled = false;
+            }
+          };
+        }
+        const batch = $("actorAll");
+        batch.onclick = async () => {
+          batch.disabled = true;
+          const skip = [
+            ...$("opt-disabled_actors").querySelectorAll(":checked"),
+          ].map((x) => x.value);
+          for (const b of document.querySelectorAll("[data-actor]"))
+            if (!skip.includes(b.dataset.actor)) await b.onclick();
+          batch.disabled = false;
+        };
+        for (const id of ["stashdb_key", "tmdb_key", "theporndb_api_token"]) {
+          const key = {
+            stashdb_key: "stashdb",
+            tmdb_key: "tmdb",
+            theporndb_api_token: "theporndb",
+          }[id];
+          const box = document.querySelector('[data-station="' + key + '"]');
+          const line = $("opt-" + id).closest(".field");
+          if (id !== "theporndb_api_token") box.prepend(line);
+        }
+      }
+
       function siteBoard(o) {
         const v = o.values;
         return `<div class="radar">
@@ -1299,15 +1508,15 @@
  <div class="hint detail"></div>
  <div class="row"><label><input type="checkbox" aria-label="启用 ${esc(name)}" data-enabled ${v.disabled_sites.includes(key) ? "" : "checked"}> 启用</label>
  <div class="actions">${url ? '<button type="button" data-probe>测速</button>' : ""}<button type="button" data-config>配置</button></div></div>
- <div class="sitePanel" hidden><p class="hint" data-stat></p><strong>适用影片类型</strong><div class="checks">${group}</div>
+ <div class="sitePanel" hidden><p class="hint" data-stat></p>${performanceLine(o, key)}<strong>适用影片类型</strong><div class="checks">${group}</div>
  ${origin in v ? `<label>自定义域名<input type="url" id="opt-${origin}" placeholder="${esc(o.addresses[key])}" value="${esc(v[origin])}"></label>` : ""}
  ${key == "dmm" ? '<label><input type="checkbox" id="opt-site_configs.dmm.use_browser" ' + (v["site_configs.dmm.use_browser"] ? "checked" : "") + "> 使用无头浏览器</label>" : ""}
- <p class="hint">在「字段优先级」中选择要从此站获取的内容。特定番号可能使用专用站点。</p></div></article>`;
+ ${station(o, key)}<p class="hint">在「字段优先级」中选择要从此站获取的内容。特定番号可能使用专用站点。</p></div></article>`;
    })
    .join("")}</div>`;
       }
       function wireSites(o) {
-        const cards = [...document.querySelectorAll(".provider")];
+        const cards = [...document.querySelectorAll(".provider[data-site]")];
         for (const b of document.querySelectorAll("[data-actor]")) {
           const id = b.dataset.actor;
           const show = (r) => {
@@ -1422,6 +1631,7 @@
           c.querySelector("[data-config]").onclick = () => {
             const panel = c.querySelector(".sitePanel");
             panel.hidden = !panel.hidden;
+            if (!panel.hidden) c.scrollIntoView({ block: "nearest" });
           };
           c.querySelector("[data-enabled]").onchange = renderSites;
         }
@@ -1511,7 +1721,15 @@
           const { tab, key: k, label, kind, values: opts, help } = field;
           if (
             tab === "providers" &&
-            !["scrape_like", "website_single"].includes(k)
+            ![
+              "scrape_like",
+              "website_single",
+              "stashdb_key",
+              "category_words",
+              "category_first",
+              "status_minutes",
+              "path_words",
+            ].includes(k)
           )
             continue;
           const v = values[k],
@@ -1626,18 +1844,26 @@
           '<p class="hint">可用变量　' +
           o.vars.map((v) => "{" + v + "}").join("　") +
           '</p><div id="examples"></div>';
-        pane.actress =
-          '<h3>演员数据源</h3><p class="hint">检测头像库入口。Graphis 需启用网络头像，头像更新还需在下方开启同步。</p>' +
+        pane.actors =
+          '<div class="row"><b>演员源 · 5</b><button type="button" id="actorAll">测试全部</button></div><div class="cards actorCards">' +
           Object.entries(o.actor_origins)
             .map(
               ([id, url]) =>
-                `<div class="field"><div><b>${id === "graphis" ? "Graphis" : "Gfriends"}</b><small>${esc(url)}</small></div><div class="row"><span class="hint" id="actor-${id}"></span><button type="button" data-actor="${id}">测速</button></div></div>`,
+                `<article class="actorCard provider"><div class="row"><b>${esc(o.actor_names[id])}</b><button type="button" data-actor="${id}">测速</button></div><small class="address">${esc(url)}</small><div class="hint" id="actor-${id}"></div><details><summary>配置与表现</summary>${performanceLine(o, id)}${station(o, id, true)}</details></article>`,
             )
             .join("") +
-          pane.actress;
+          "</div>" +
+          pane.actors;
+        const catlist = Object.entries(o.categories)
+          .map(
+            ([k, label]) =>
+              `<details class="sortCategory" data-cat="${k}"><summary>${label} · 调整网站排序</summary>${[...new Set([...values["website_" + k], ...Object.keys(o.sites)])].map((id) => `<div class="priority" data-position="${id}"><span>${esc(o.sites[id])}</span><button type="button" data-dir="up" aria-label="上移">↑</button><button type="button" data-dir="down" aria-label="下移">↓</button></div>`).join("")}</details>`,
+          )
+          .join("");
         pane.providers =
-          '<details style="margin:14px 0"><summary style="cursor:pointer;font-weight:550">刮削模式与单站选择</summary>' +
+          '<details style="margin:14px 0"><summary style="cursor:pointer;font-weight:550">刮削模式、分类顺序、识别词与定时测速</summary>' +
           pane.providers +
+          catlist +
           "</details>" +
           siteBoard(o);
         pane.priorities =
@@ -1706,6 +1932,23 @@
           rail.scrollLeft = selected.offsetLeft - rail.clientWidth / 3;
 
         wireSites(o);
+        wireCatalog(o);
+        const syncCategory = () => {
+          for (const item of document.querySelectorAll("[data-position]")) {
+            const category = item.parentNode.dataset.cat;
+            const card = document.querySelector(
+              '[data-site="' + item.dataset.position + '"]',
+            );
+            const selected = card.querySelector(
+              '[data-category="' + category + '"]',
+            ).checked;
+            item.style.display = selected ? "flex" : "none";
+          }
+        };
+        syncCategory();
+        form
+          .querySelectorAll("[data-category]")
+          .forEach((el) => el.addEventListener("change", syncCategory));
         $("pickField").oninput = (e) => {
           e.stopPropagation();
           pick();
@@ -1783,8 +2026,14 @@
           (b) =>
             (b.onclick = () => {
               const r = b.parentElement;
-              if (b.dataset.dir == "up") r.previousElementSibling?.before(r);
-              else r.nextElementSibling?.after(r);
+              const up = b.dataset.dir === "up";
+              let target =
+                r[up ? "previousElementSibling" : "nextElementSibling"];
+              while (target?.style.display === "none")
+                target =
+                  target[up ? "previousElementSibling" : "nextElementSibling"];
+              if (target?.classList.contains("priority"))
+                target[up ? "before" : "after"](r);
               dirty();
             }),
         );
@@ -1799,11 +2048,19 @@
             show(invalid.closest(".group").id.slice(6));
             const panel = invalid.closest(".sitePanel");
             if (panel) panel.hidden = false;
+            for (
+              let parent = invalid.parentElement;
+              parent;
+              parent = parent.parentElement
+            )
+              if (parent.tagName === "DETAILS") parent.open = true;
             invalid.reportValidity();
             return;
           }
           const options = {},
             reset = [];
+          const rules = readStations(o);
+          if (Object.keys(rules).length) options.rules = rules;
           for (const { key: k, kind } of o.fields) {
             if (
               k === "disabled_sites" ||
@@ -1819,14 +2076,23 @@
                         '[data-category="' + k.slice(8) + '"]:checked',
                       ),
                     ].map((x) => x.value);
-              if (
-                v.length !== o.values[k].length ||
-                v.some((x) => !o.values[k].includes(x))
-              )
-                options[k] = [
-                  ...o.values[k].filter((x) => v.includes(x)),
-                  ...v.filter((x) => !o.values[k].includes(x)),
-                ];
+              if (k === "disabled_sites") {
+                if (
+                  v.length !== o.values[k].length ||
+                  v.some((x) => !o.values[k].includes(x))
+                )
+                  options[k] = v;
+              } else {
+                const order = [
+                  ...form.querySelectorAll(
+                    '[data-cat="' + k.slice(8) + '"] [data-position]',
+                  ),
+                ]
+                  .map((x) => x.dataset.position)
+                  .filter((x) => v.includes(x));
+                if (JSON.stringify(order) !== JSON.stringify(o.values[k]))
+                  options[k] = order;
+              }
               continue;
             }
             const el = $("opt-" + k);

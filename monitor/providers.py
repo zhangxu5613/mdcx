@@ -42,8 +42,19 @@ official -
 theporndb api.theporndb.net
 xcity xcity.jp""".splitlines()
 )
+from mdcx import catalog
+
+SITES.update(catalog.MOVIES)
 NAMES = {s: s.upper() for s in SITES}
 NAMES.update(
+    avbase="Avbase",
+    avmoo="Avmoo",
+    avsox="Avsox",
+    carib="Carib",
+    hbox_jp="Hbox_jp",
+    miss_av="Miss_av",
+    stashdb="StashDB",
+    xiao_huang_shu="Xiao_huang_shu",
     official="片商官网",
     javdb="JavDB",
     javbus="JavBus",
@@ -57,6 +68,7 @@ NAMES.update(
 CUSTOM_URL = set(
     "airav_cc cableav fc2hub hdouban hscangku iqqtv jable javbus javday javdb javfree javlibrary madou madouqu mdtv 7mmtv".split()
 )
+CUSTOM_URL.update(set(catalog.MOVIES) - {"stashdb"})
 CATEGORIES = dict(youma="有码", wuma="无码", suren="素人", fc2="FC2", oumei="欧美", guochan="国产")
 FIELDS = dict(
     zip(
@@ -69,6 +81,11 @@ slots = threading.BoundedSemaphore(4)
 
 
 ACTOR_ORIGINS = {"gfriends": "https://github.com", "graphis": "https://graphis.ne.jp"}
+
+
+ACTOR_ORIGINS.update({k: "https://" + v for k, v in catalog.ACTORS.items()})
+ACTOR_NAMES = dict(gfriends="Gfriends", graphis="Graphis", tmdb="TMDB", wikidata="Wikidata", actor_tpdb="ThePornDB")
+RULES = dict(proxy="", ua="", cookie="", direct=False, parallel=3, delay=0, retry=-1, blocked=[])
 
 
 def address(site, profile):
@@ -109,7 +126,35 @@ def probe(site, profile):
     status = 0
     try:
         host = urlsplit(url).hostname
-        proxy = profile.get("proxy") if profile.get("use_proxy") else None
+        conf = profile.get("rules", {}).get(site, {})
+        proxy = conf.get("proxy") or (
+            profile.get("proxy") if profile.get("use_proxy") and not conf.get("direct") else None
+        )
+        headers = {"User-Agent": conf.get("ua") or "MDCx/1.0 (https://github.com/zhangxu5613/mdcx)"}
+        if conf.get("cookie"):
+            headers["Cookie"] = conf["cookie"]
+        method = "GET"
+        extra = {}
+        if site in ("stashdb", "tmdb", "actor_tpdb", "theporndb"):
+            key = profile.get({"stashdb": "stashdb_key", "tmdb": "tmdb_key"}.get(site, "theporndb_api_token"))
+            if not key:
+                return dict(label="未配置密钥", status=0, ms=0, at=int(time.time()))
+            if site == "stashdb":
+                method = "POST"
+                url += "/graphql"
+                extra["json"] = {"query": "query { __typename }"}
+                headers["ApiKey"] = key
+            elif site == "tmdb":
+                url += "/3/configuration"
+                if len(key) > 40:
+                    headers["Authorization"] = "Bearer " + key
+                else:
+                    extra["params"] = {"api_key": key}
+            else:
+                url += "/performers?per_page=1" if site == "actor_tpdb" else "/scenes?per_page=1"
+                headers["Authorization"] = "Bearer " + key
+        if site == "wikidata":
+            url += "/w/api.php?action=wbsearchentities&language=en&search=Test&limit=1&format=json"
         if not proxy:
             for item in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM):
                 ip = ipaddress.ip_address(item[4][0])
@@ -120,7 +165,7 @@ def probe(site, profile):
         with httpx.Client(
             proxy=proxy, timeout=min(15, profile["timeout"]), trust_env=False, follow_redirects=False
         ) as client:
-            with client.stream("GET", url, headers={"User-Agent": "Mozilla/5.0 MDCx/1.0"}) as response:
+            with client.stream(method, url, headers=headers, **extra) as response:
                 status = response.status_code
                 label = (
                     "可用"
@@ -131,6 +176,10 @@ def probe(site, profile):
                     if status in (401, 403, 429)
                     else "请求失败"
                 )
+                if site == "stashdb" and status == 200:
+                    response.read()
+                    if response.json().get("errors"):
+                        label = "接口错误"
     except httpx.TimeoutException:
         label = "超时"
     except socket.gaierror:

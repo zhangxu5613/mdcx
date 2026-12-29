@@ -63,6 +63,7 @@ def initialize():
         temp.replace(target)
     with database() as db:
         db.executescript("""
+        CREATE TABLE IF NOT EXISTS performance(site TEXT PRIMARY KEY, total INTEGER, hits INTEGER, elapsed INTEGER, last TEXT, updated INTEGER);
         CREATE TABLE IF NOT EXISTS probes(site TEXT PRIMARY KEY,result TEXT);
         CREATE TABLE IF NOT EXISTS overrides(id INTEGER PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, value TEXT);
@@ -73,6 +74,19 @@ def initialize():
         CREATE INDEX IF NOT EXISTS by_status ON jobs(status,id);
         """)
         db.execute("INSERT OR IGNORE INTO settings VALUES(1,?)", (json.dumps(DEFAULT),))
+        db.execute("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)")
+        if not db.execute("SELECT 1 FROM migrations WHERE name='catalog42'").fetchone():
+            old = overrides(db)
+            for key, order in old.items():
+                extra = (
+                    opt.pv.catalog.MOVIES
+                    if key.endswith(".site_prority")
+                    else opt.DEFAULTS.get(key.removeprefix("website_"), [])
+                )
+                if extra and isinstance(order, list) and order:
+                    order.extend(k for k in extra if k not in order)
+            db.execute("INSERT OR REPLACE INTO overrides VALUES(1,?)", (json.dumps(old),))
+            db.execute("INSERT INTO migrations VALUES('catalog42')")
         db.execute(
             "UPDATE jobs SET status='waiting',changed=? WHERE status IN ('running','queued')",
             (time.time(),),
@@ -84,10 +98,27 @@ def overrides(db):
     return json.loads(row[0]) if row else {}
 
 
+def record(items):
+    with database() as db:
+        for item in items:
+            db.execute(
+                """INSERT INTO performance VALUES(?,1,?,?,?,?) ON CONFLICT(site) DO UPDATE SET total=total+1,hits=hits+excluded.hits,elapsed=elapsed+excluded.elapsed,last=excluded.last,updated=excluded.updated""",
+                (item["site"], int(item["ok"]), item["ms"], item["status"], int(time.time())),
+            )
+
+
 def engine_options():
     with database() as db:
         return dict(
             fields=opt.FIELDS,
+            rules={
+                k: {f: (bool(v) if f in ("cookie", "proxy") else v) for f, v in rule.items()}
+                for k, rule in overrides(db).get("rules", {}).items()
+            },
+            metrics={r["site"]: dict(r) for r in db.execute("SELECT * FROM performance")},
+            added=list(opt.pv.catalog.MOVIES),
+            actor_names=opt.pv.ACTOR_NAMES,
+            metadata=opt.pv.FIELDS,
             sites=opt.pv.NAMES,
             categories=opt.pv.CATEGORIES,
             actor_origins=opt.pv.ACTOR_ORIGINS,
@@ -235,14 +266,18 @@ def scan(manual=False):
 def scrape(p, options=None):
     options = options or {}
     try:
-        process = subprocess.run(
-            [sys.executable, str(BASE / "worker.py"), str(p), str(profile())],
-            stdout=subprocess.DEVNULL,
-            check=False,
-            stderr=subprocess.STDOUT,
-            timeout=options.get("deadline", 900),
-            input=json.dumps(options).encode(),
-        )
+        with tempfile.TemporaryDirectory() as folder:
+            stats = Path(folder) / "counts.json"
+            process = subprocess.run(
+                [sys.executable, str(BASE / "worker.py"), str(p), str(profile()), str(stats)],
+                stdout=subprocess.DEVNULL,
+                check=False,
+                stderr=subprocess.STDOUT,
+                timeout=options.get("deadline", 900),
+                input=json.dumps(options).encode(),
+            )
+            if stats.exists():
+                record(json.loads(stats.read_text()))
     except subprocess.TimeoutExpired:
         return False, "刮削超时"
     if process.returncode == 0 and not options.get("write_nfo", True):
@@ -303,6 +338,7 @@ def place(row, cfg, runner=scrape):
     with tempfile.TemporaryDirectory(dir=staging) as work:
         staged = Path(work) / src.name
         os.link(src, staged, follow_symlinks=False)
+        options["_input"] = str(src)
         ok, note = runner(staged, options) if runner is scrape else runner(staged)
         check()
         if ok:
@@ -467,6 +503,8 @@ def change(data):
             directories(new, overrides(db))
             if set(data.get("options", {})).intersection({"proxy", "use_proxy", "timeout"}):
                 db.execute("DELETE FROM probes")
+            for site in data.get("options", {}).get("rules", {}):
+                db.execute("DELETE FROM probes WHERE site=?", (site,))
             for name in data.get("options", {}):
                 if name.startswith("site_configs."):
                     db.execute("DELETE FROM probes WHERE site=?", (name.split(".")[1],))
@@ -526,6 +564,82 @@ def state(offset=0):
         )
 
 
+def save_probe(site, result):
+    with database() as db:
+        row = db.execute("SELECT result FROM probes WHERE site=?", (site,)).fetchone()
+        prev = json.loads(row[0]) if row else {}
+        result["samples"] = prev.get("samples", int(bool(prev))) + 1
+        result["passed"] = prev.get("passed", int(prev.get("label") == "可用")) + int(result["label"] == "可用")
+        db.execute("INSERT OR REPLACE INTO probes VALUES(?,?)", (site, json.dumps(result)))
+
+
+def scheduled_probes():
+    last = time.monotonic()
+    while True:
+        time.sleep(30)
+        try:
+            with database() as db:
+                opts = overrides(db)
+            interval = opts.get("status_minutes", 0) * 60
+            if not interval or time.monotonic() - last < interval:
+                continue
+            last = time.monotonic()
+            for site in [*opt.pv.SITES, *opt.pv.ACTOR_ORIGINS]:
+                with database() as db:
+                    opts = overrides(db)
+                if not opts.get("status_minutes"):
+                    break
+                if site == "official" or site in opts.get("disabled_sites", []) + opts.get("disabled_actors", []):
+                    continue
+                cfg = opt.merge(json.loads(profile().read_text()), opts)
+                cfg.update({k: opts.get(k, opt.CUSTOM[k]) for k in ("tmdb_key", "stashdb_key", "rules")})
+                with contextlib.suppress(Exception):
+                    save_probe(site, opt.pv.probe(site, cfg))
+        except Exception:
+            continue
+
+
+def preview(data, cfg):
+    import httpx
+
+    site = data["site"]
+    q = data["query"].strip()
+    cat = opt.pv.catalog
+    if site not in cat.MOVIES and site not in cat.ACTORS or not q or len(q) > 100:
+        raise ValueError("请输入有效番号或姓名")
+    if not opt.pv.slots.acquire(False):
+        raise ValueError("请稍后再试")
+    start = time.monotonic()
+    obj = {}
+    try:
+        net = cat.Network(site, cfg)
+        net.rule = cfg["rules"].get(site, {})
+        net.cfg = {**cfg, "retry": 0, "timeout": min(cfg["timeout"], 12)}
+        obj = (cat.actor if site in cat.ACTORS else cat.movie)(net, q)
+        msg = "命中" if obj else "无精确匹配"
+    except httpx.HTTPStatusError as exc:
+        msg = "HTTP " + str(exc.response.status_code)
+    except httpx.TimeoutException:
+        msg = "连接超时"
+    except httpx.RequestError:
+        msg = "网络连接失败"
+    except ValueError as exc:
+        msg = str(exc) if str(exc).startswith("请先") else "站点响应无法解析"
+    except Exception:
+        msg = "站点响应无法解析"
+    finally:
+        opt.pv.slots.release()
+    elapsed = int((time.monotonic() - start) * 1000)
+    record([dict(site=site, ok=bool(obj), ms=elapsed, status=msg)])
+    return dict(
+        status=msg,
+        ms=elapsed,
+        fields=list(obj),
+        summary=str(obj.get("title") or obj.get("name") or "")[:160],
+        date=obj.get("release") or obj.get("birthday") or "",
+    )
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def address_string(self):
         return "nginx"
@@ -573,22 +687,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not 0 < size < 65536:
                 raise ValueError("请求长度错误")
             data = json.loads(self.rfile.read(size))
+            if data["action"] in ("probe", "lookup"):
+                with database() as db:
+                    opts = overrides(db)
+                    cfg = opt.merge(json.loads(profile().read_text()), opts)
+                    cfg.update({k: opts.get(k, opt.CUSTOM[k]) for k in ("tmdb_key", "stashdb_key", "rules")})
+            if data["action"] == "lookup":
+                return self.reply(preview(data, cfg))
             if data["action"] == "probe":
                 site = data["site"]
-                with database() as db:
-                    cfg = opt.merge(json.loads(profile().read_text()), overrides(db))
+
                 try:
                     result = opt.pv.probe(site, cfg)
                 except Exception:
                     return self.reply({"error": "地址或代理无效，或同时测试过多，请检查配置后重试"}, 400)
-                with database() as db:
-                    row = db.execute("SELECT result FROM probes WHERE site=?", (site,)).fetchone()
-                    prev = json.loads(row[0]) if row else {}
-                    result["samples"] = prev.get("samples", int(bool(prev))) + 1
-                    result["passed"] = prev.get("passed", int(prev.get("label") == "可用")) + int(
-                        result["label"] == "可用"
-                    )
-                    db.execute("INSERT OR REPLACE INTO probes VALUES(?,?)", (site, json.dumps(result)))
+                save_probe(site, result)
                 return self.reply(result)
             change(data)
             self.reply({"ok": True})
@@ -598,6 +711,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     initialize()
+    threading.Thread(target=scheduled_probes, daemon=True).start()
     for fn in (scan, process_one):
         threading.Thread(target=loop, args=(fn,), daemon=True).start()
     SOCK.unlink(missing_ok=True)

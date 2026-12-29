@@ -16,7 +16,14 @@ def run(video, profile, scratch, overrides=None):
 
     consts.MARK_FILE = scratch / "MDCx.config"
     consts.MARK_FILE.write_text(str(scratch / "config.json"))
-    from options import merge
+    from options import merge, CUSTOM, pv
+    from mdcx import catalog
+    from urllib.parse import urlsplit
+    import time
+
+    opts = {**CUSTOM, **(overrides or {})}
+    catalog.POLICIES = opts["rules"]
+    catalog.KEYS = {"stashdb_key": opts["stashdb_key"], "tmdb_key": opts["tmdb_key"]}
 
     cfg = merge(json.loads(profile.read_text()), overrides or {})
     cfg.update(
@@ -57,14 +64,59 @@ def run(video, profile, scratch, overrides=None):
         raise RuntimeError("invalid MDCx settings")
     disabled = set((overrides or {}).get("disabled_sites", []))
 
+    class Tracked:
+        def __init__(self, crawler, key):
+            self.crawler = crawler
+            self.key = key
+
+        async def run(self, task):
+            start = time.monotonic()
+            token = catalog.CURRENT.set((self.key, urlsplit(pv.address(self.key, cfg)).hostname))
+            try:
+                response = await self.crawler.run(task)
+                obj = response.data
+                if obj:
+                    for name in catalog.policy(self.key).get("blocked", []):
+                        setattr(obj, name, [] if isinstance(getattr(obj, name), list) else "")
+                catalog.outcome(self.key, start, obj and obj.title, "命中" if obj and obj.title else "未命中")
+                return response
+            except BaseException as exc:
+                catalog.outcome(self.key, start, False, type(exc).__name__)
+                raise
+            finally:
+                catalog.CURRENT.reset(token)
+
     class SelectedProviders(CrawlerProvider):
+        category_first = opts["category_first"]
+
+        def category(self, number):
+            for field, value in [("category_words", number), ("path_words", opts.get("_input", str(video)))]:
+                for rule in opts[field]:
+                    label, word = rule.split("=", 1)
+                    if word.casefold() in value.casefold():
+                        return next(k for k, v in pv.CATEGORIES.items() if v == label)
+            return None
+
         async def get(self, site):
             if site.value in disabled:
                 raise ValueError("数据源已禁用")
-            return await super().get(site)
+            if site.value == "stashdb" and not opts.get("stashdb_key"):
+                raise ValueError("未配置 StashDB API Key")
+            return Tracked(await super().get(site), site.value)
 
     engine = Scraper(SelectedProviders(manager.config, manager.computed.async_client))
-    executor.run(engine.run(FileMode.Default, [video]))
+    try:
+        executor.run(engine.run(FileMode.Default, [video]))
+        if Flags.succ_count == 1 and not Flags.fail_count and opts["enrich_actors"]:
+            from people import enrich
+
+            try:
+                enrich(video.parent, {**cfg, **catalog.KEYS}, opts)
+            except Exception as exc:
+                catalog.outcome("actors", time.monotonic(), False, type(exc).__name__)
+    finally:
+        if len(sys.argv) == 4 and Path(sys.argv[0]).name == "worker.py":
+            Path(sys.argv[3]).write_text(json.dumps(catalog.STATS))
     if Flags.succ_count == 1 and not Flags.fail_count:
         return 0
     return 2 if Flags.fail_count else 3

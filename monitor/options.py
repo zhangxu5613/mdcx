@@ -263,6 +263,8 @@ else:
 
 CUSTOM.update(
     disabled_sites=[],
+    category_first=False,
+    status_minutes=0,
     wash_mode="off",
     wash_policy="balanced",
     inherit_subs=True,
@@ -281,6 +283,12 @@ CUSTOM.update(
     webhook_token="",
     trigger_enabled=False,
     skip_existing=False,
+)
+field(
+    "providers", "status_minutes", "自动测速间隔（分钟）", "number", [0, 10080], "0 关闭。定时检测启用的影片和演员源。"
+)
+field(
+    "providers", "category_first", "优先使用影片分类的顺序", help="开启后先按影片分类排序，仍只使用该字段已选择的站点。"
 )
 field("providers", "disabled_sites", "禁用的数据源", "multi", pv.NAMES)
 field("providers", "scrape_like", "刮削模式", "select", {"info": "多网站 · 按字段优先级", "single": "仅指定网站"})
@@ -346,6 +354,47 @@ field("webhook", "telegram_photo", "附带成品海报")
 field("webhook", "notify_events", "触发事件", "multi", labels("success failed error", "成功 失败 异常"))
 field("webhook", "notify_timeout", "通知超时（秒）", "number", [1, 120])
 
+CUSTOM.update(
+    stashdb_key="",
+    tmdb_key="",
+    enrich_actors=False,
+    actor_limit=5,
+    actor_info_order=["wikidata", "tmdb", "actor_tpdb"],
+    actor_image_order=["tmdb", "actor_tpdb", "gfriends", "graphis"],
+    disabled_actors=[],
+    rules={},
+    category_words=[],
+    path_words=[],
+)
+field("providers", "stashdb_key", "StashDB API Key", "secret")
+field(
+    "providers",
+    "category_words",
+    "按番号指定分类",
+    "list",
+    None,
+    "例如 国产=MD, 欧美=ABC，支持有码、无码、素人、FC2、欧美、国产。",
+)
+field("providers", "path_words", "按源路径指定分类", "list", None, "例如 欧美=/Western/。先匹配番号，再匹配路径。")
+field("actors", "tmdb_key", "TMDB API Key 或 Read Access Token", "secret")
+field(
+    "actors",
+    "enrich_actors",
+    "入库时补全演员资料与头像",
+    help="按姓名精确匹配，将资料写入成品目录 .actors。接口未配置或未匹配时跳过，不影响影片入库。",
+)
+field("actors", "actor_limit", "每部影片最多查询演员数", "number", [1, 30])
+field(
+    "actors", "actor_info_order", "演员资料优先级", "order", {k: pv.ACTOR_NAMES[k] for k in CUSTOM["actor_info_order"]}
+)
+field(
+    "actors",
+    "actor_image_order",
+    "演员头像优先级",
+    "order",
+    {k: pv.ACTOR_NAMES[k] for k in CUSTOM["actor_image_order"]},
+)
+field("actors", "disabled_actors", "禁用演员源", "multi", pv.ACTOR_NAMES)
 ACTOR_FLAGS = {
     "actor_photo_net": "通过 Gfriends 获取网络头像",
     "actor_photo_miss": "只补充缺失的头像",
@@ -368,10 +417,28 @@ def get(d, name):
     return d
 
 
+DEFAULTS = {
+    "youma": ["avbase", "avmoo", "miss_av", "hbox_jp"],
+    "wuma": ["carib", "avsox", "avmoo", "miss_av", "avbase"],
+    "suren": ["avbase", "miss_av", "avmoo", "avsox", "carib"],
+    "fc2": ["avsox", "miss_av"],
+    "guochan": ["xiao_huang_shu"],
+    "oumei": ["stashdb"],
+}
+
+
 def merge(base, options):
     import copy
 
     d = copy.deepcopy(base)
+    for cat, items in DEFAULTS.items():
+        group = d.get("website_" + cat, [])
+        if group:
+            group.extend(x for x in items if x not in group)
+    for config in d.get("field_configs", {}).values():
+        order = config.get("site_prority", [])
+        if order:
+            order.extend(x for x in pv.catalog.MOVIES if x not in order)
     for k, v in options.items():
         if k in CUSTOM or k in VIRTUAL:
             continue
@@ -390,6 +457,9 @@ def merge(base, options):
         d[name] = [x for x in d[name] if x != item]
         if options[flag]:
             d[name].append(item)
+    for k, flag in [("gfriends", "actor_photo_net"), ("graphis", "graphis_face"), ("graphis", "graphis_backdrop")]:
+        if k in options.get("disabled_actors", []):
+            d["emby_on"] = [x for x in d["emby_on"] if x != flag]
     return d
 
 
@@ -463,7 +533,43 @@ def validate(values, old, profile):
         if not valid:
             raise ValueError("请检查「" + f["label"] + "」")
         out[k] = val
+    for fieldname in ("category_words", "path_words"):
+        for rule in out.get(fieldname, []):
+            cat, sep, term = rule.partition("=")
+            if cat not in pv.CATEGORIES.values() or not term.strip():
+                raise ValueError("分类规则应写成 类别=关键词")
+    if "rules" in values:
+        import copy
+
+        rules = copy.deepcopy(old.get("rules", {}))
+        for site, patch in values["rules"].items():
+            if site not in pv.SITES and site not in pv.ACTOR_ORIGINS:
+                raise ValueError("未知网站")
+            rule = rules.setdefault(site, {})
+            for key, value in patch.items():
+                if key not in pv.RULES or type(value) != type(pv.RULES[key]):
+                    raise ValueError("无效的站点选项")
+                if key == "parallel" and not 1 <= value <= 16:
+                    raise ValueError("并发数应为 1–16")
+                if key == "retry" and not -1 <= value <= 10:
+                    raise ValueError("重试次数应为 -1–10")
+                if key == "delay" and not 0 <= value <= 120:
+                    raise ValueError("冷却时间应为 0–120 秒")
+                if key == "blocked" and not all(x in pv.FIELDS for x in value):
+                    raise ValueError("无效字段")
+                if isinstance(value, str) and (
+                    len(value) > 8192 or not value.isascii() or any(ord(c) < 32 for c in value)
+                ):
+                    raise ValueError("请求头或地址格式不正确")
+                if key == "proxy" and value:
+                    u = urlsplit(value)
+                    if not u.hostname or not u.port or u.scheme not in ("http", "https", "socks5", "socks5h"):
+                        raise ValueError("请填写有效的代理地址和端口")
+                rule[key] = value
+        out["rules"] = rules
     view = public(profile, out)
+    if view["enrich_actors"] and not view["write_nfo"]:
+        raise ValueError("演员补全需要开启 NFO")
     if not view["write_nfo"] and any(
         "{" in view[k].replace("{source}", "") for k in ("folder_template", "output_template")
     ):

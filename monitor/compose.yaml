@@ -16,6 +16,7 @@ services:
       - /tmp:mode=1777,size=128m
     volumes:
       - ./:/app/monitor:ro
+      - ../source/mdcx:/app/mdcx:ro
       - ../config:/profile:ro
       - ../media:/media
       - ../monitor-data:/state

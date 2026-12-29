@@ -29,3 +29,12 @@
 - 多目录共用过滤和输出规则。可用带 Basic Auth 和 X-Webhook-Token 的 POST /mdcx/trigger 提醒开启的监控重新扫描。令牌至少 24 位。通知由独立的 Webhook 与 Telegram 开关控制，启用前确认可向接收方发送文件信息。
 - 洗版默认关闭。只比较成功记录中同番号且能验证源硬链接的目录，评分使用文件名分辨率、字幕标记、文件大小。自动替换保留原视频，将旧目录移至输出根下 .mdcx-trash，不自动清空。复杂目录请人工确认。建议先模拟演练。
 - 本实现不依赖 MDC-NG。其专用插件、独立演员库、远程删除、云盘 STRM、模型池等不随本模块安装。
+
+## 数据源部署与验收
+
+本版需要将同一提交的仓库放在部署目录下的 source，Compose 将 source/mdcx 和 monitor 同时只读挂载。单独复制 monitor 无法提供新增爬虫。在仓库根目录运行 python3 -m unittest monitor.test_monitor monitor.test_catalog。服务器可在隔离临时目录用 python monitor/live_test.py carib 010125-001 或 python monitor/live_test.py avsox 010125-001 做真实接口验证。请在容器设置 PYTHONPATH=/app、HOME=/tmp，测试不会修改媒体库。
+
+- #providers 包含 42 个影片源。新增 Avbase、Avmoo、Avsox、Carib、Hbox_jp、Miss_av、StashDB、Xiao_huang_shu。启用只表示允许调用。首次迁移在已有非空分类和字段末尾追加候选，保留原顺序。按影片分类选择候选，再按字段优先级取值，也可开启分类顺序优先。自定义识别词按列表先后匹配，番号优先于路径。
+- 展开「配置」可修改限流、代理、UA、Cookie、字段屏蔽及适配器支持的域名。旧站点的请求设置作用于共用 HTTP 客户端，不接管独立浏览器和图片 CDN。并发与冷却按进程控制。自动检测默认关闭。查询统计包含预览和实际刮削，测速单独计数。预览信息不落入影片记录。Hbox_jp 推荐使用 HBOX-内容编号。片商官网动态确定，无固定测速入口。
+- #settings/actors 提供 Gfriends、Graphis、TMDB、Wikidata、ThePornDB 的查询和排序。需要写入本地演员资料时开启演员补全及 NFO，结果位于 A 的影片目录内 .actors 子目录。资料查询需要将姓名提交给选中的网站。仅成功匹配的资料才落盘。媒体服务器的原有演员同步功能仍单独控制。
+- StashDB 在影片源配置填写 Key，TMDB 在演员源配置填写密钥，ThePornDB 复用网络代理中的 Token。站点登录及可达性由部署网络决定。仅当明确需要且信任目的站点时才配置 Cookie 或独立代理。修改自定义域名时请检查并清空旧 Cookie。请勿将本地配置、数据库及备份上传到仓库。
