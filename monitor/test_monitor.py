@@ -234,6 +234,21 @@ class TestRouting(unittest.TestCase):
             if site != "official":
                 self.assertTrue(s.opt.pv.valid_origin(s.opt.pv.address(site, {})))
 
+    def test_nonpublic_probe(self):
+        import sys
+
+        with patch.dict(sys.modules, {"httpx": __import__("unittest.mock").mock.Mock()}) as modules:
+            with patch("socket.getaddrinfo", return_value=[(None, None, None, None, ("127.0.0.1", 443))]):
+                result = s.opt.pv.probe("javdb", {})
+                self.assertEqual(result["label"], "DNS 非公网地址")
+                modules["httpx"].Client.assert_not_called()
+
+    def test_actor_flags(self):
+        cfg = s.opt.merge(
+            {"emby_on": ["actor_info_miss", "graphis_new"]}, {"actor_photo_net": True, "graphis_new": False}
+        )
+        self.assertEqual(cfg["emby_on"], ["actor_info_miss", "actor_photo_net"])
+
     def test_auto_wash(self):
         def scrape(path):
             path.with_suffix(".nfo").write_text("<movie><num>TEST-123</num></movie>")

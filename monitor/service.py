@@ -90,6 +90,7 @@ def engine_options():
             fields=opt.FIELDS,
             sites=opt.pv.NAMES,
             categories=opt.pv.CATEGORIES,
+            actor_origins=opt.pv.ACTOR_ORIGINS,
             addresses={k: opt.pv.address(k, {}) for k in opt.pv.SITES},
             results={k: json.loads(v) for k, v in db.execute("SELECT * FROM probes")},
             values=opt.public(json.loads(profile().read_text()), overrides(db)),
@@ -576,8 +577,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 site = data["site"]
                 with database() as db:
                     cfg = opt.merge(json.loads(profile().read_text()), overrides(db))
-                result = opt.pv.probe(site, cfg)
+                try:
+                    result = opt.pv.probe(site, cfg)
+                except Exception:
+                    return self.reply({"error": "地址或代理无效，或同时测试过多，请检查配置后重试"}, 400)
                 with database() as db:
+                    row = db.execute("SELECT result FROM probes WHERE site=?", (site,)).fetchone()
+                    prev = json.loads(row[0]) if row else {}
+                    result["samples"] = prev.get("samples", int(bool(prev))) + 1
+                    result["passed"] = prev.get("passed", int(prev.get("label") == "可用")) + int(
+                        result["label"] == "可用"
+                    )
                     db.execute("INSERT OR REPLACE INTO probes VALUES(?,?)", (site, json.dumps(result)))
                 return self.reply(result)
             change(data)

@@ -1240,7 +1240,7 @@
         watermark: ["封面水印", "选择需要添加标识的图片和角标位置。"],
         providers: [
           "数据源",
-          "管理 MDCx 刮削网站。按站点配置适用类型，在字段优先级中调整取值顺序。",
+          "配置网站适用的影片类型和字段优先级。演员数据源在「演员与媒体库」，Cookie 和令牌在「网络代理」。",
         ],
         priorities: [
           "字段优先级",
@@ -1282,7 +1282,7 @@
         return `<div class="radar">
  <div class="row"><strong>影片数据源连通性</strong><button type="button" class="primary" id="probeAll">测试全部</button></div>
  <div id="metrics"></div>
- <div class="hint">从服务器访问已保存的站点首页，使用已保存的代理。HTTP 可达不代表已登录或能成功刮削。</div></div>
+ <div class="hint">从服务器访问已保存的站点首页，使用已保存的代理。HTTP 可达不代表能成功刮削。DNS 非公网地址已拦截，请检查 DNS 或配置代理。</div></div>
  <div class="row filters"><div id="filters" class="actions"></div><input id="findSite" type="search" placeholder="搜索网站…" aria-label="搜索网站"></div>
  <div class="cards">${Object.entries(o.sites)
    .map(([key, name]) => {
@@ -1299,7 +1299,7 @@
  <div class="hint detail"></div>
  <div class="row"><label><input type="checkbox" aria-label="启用 ${esc(name)}" data-enabled ${v.disabled_sites.includes(key) ? "" : "checked"}> 启用</label>
  <div class="actions">${url ? '<button type="button" data-probe>测速</button>' : ""}<button type="button" data-config>配置</button></div></div>
- <div class="sitePanel" hidden><strong>适用影片类型</strong><div class="checks">${group}</div>
+ <div class="sitePanel" hidden><p class="hint" data-stat></p><strong>适用影片类型</strong><div class="checks">${group}</div>
  ${origin in v ? `<label>自定义域名<input type="url" id="opt-${origin}" placeholder="${esc(o.addresses[key])}" value="${esc(v[origin])}"></label>` : ""}
  ${key == "dmm" ? '<label><input type="checkbox" id="opt-site_configs.dmm.use_browser" ' + (v["site_configs.dmm.use_browser"] ? "checked" : "") + "> 使用无头浏览器</label>" : ""}
  <p class="hint">在「字段优先级」中选择要从此站获取的内容。特定番号可能使用专用站点。</p></div></article>`;
@@ -1308,6 +1308,29 @@
       }
       function wireSites(o) {
         const cards = [...document.querySelectorAll(".provider")];
+        for (const b of document.querySelectorAll("[data-actor]")) {
+          const id = b.dataset.actor;
+          const show = (r) => {
+            $("actor-" + id).textContent = r
+              ? [r.label, r.status ? "HTTP " + r.status : "", r.ms + " ms"]
+                  .filter(Boolean)
+                  .join(" · ")
+              : "未测试";
+          };
+          show(o.results[id]);
+          b.onclick = async () => {
+            b.disabled = true;
+            b.textContent = "测试中…";
+            try {
+              show(await request("action", { action: "probe", site: id }));
+            } catch (e) {
+              toast(e.message);
+            } finally {
+              b.disabled = false;
+              b.textContent = "测速";
+            }
+          };
+        }
         let filter = 0;
         const on = (c) => c.querySelector("[data-enabled]").checked;
         const key = (c) => c.dataset.site;
@@ -1370,6 +1393,9 @@
                     .filter(Boolean)
                     .join(" · ")
                 : " ";
+            c.querySelector("[data-stat]").textContent = r?.samples
+              ? "历史测速通过 " + r.passed + " / " + r.samples + " 次"
+              : "";
             const b = c.querySelector("[data-probe]");
             if (b) b.disabled = running;
           }
@@ -1387,7 +1413,7 @@
             toast(e.message);
           } finally {
             busy.delete(c);
-            if ($("metrics")) renderSites();
+            if (c.isConnected) renderSites();
           }
         }
         for (const c of cards) {
@@ -1600,10 +1626,20 @@
           '<p class="hint">可用变量　' +
           o.vars.map((v) => "{" + v + "}").join("　") +
           '</p><div id="examples"></div>';
+        pane.actress =
+          '<h3>演员数据源</h3><p class="hint">检测头像库入口。Graphis 需启用网络头像，头像更新还需在下方开启同步。</p>' +
+          Object.entries(o.actor_origins)
+            .map(
+              ([id, url]) =>
+                `<div class="field"><div><b>${id === "graphis" ? "Graphis" : "Gfriends"}</b><small>${esc(url)}</small></div><div class="row"><span class="hint" id="actor-${id}"></span><button type="button" data-actor="${id}">测速</button></div></div>`,
+            )
+            .join("") +
+          pane.actress;
         pane.providers =
-          siteBoard(o) +
-          '<h2 style="margin-top:24px">数据源策略</h2>' +
-          pane.providers;
+          '<details style="margin:14px 0"><summary style="cursor:pointer;font-weight:550">刮削模式与单站选择</summary>' +
+          pane.providers +
+          "</details>" +
+          siteBoard(o);
         pane.priorities =
           '<select aria-label="元数据字段" id="pickField">' +
           o.fields
@@ -1664,6 +1700,11 @@
             .forEach((g) => (g.hidden = g.id !== "panel-" + tab));
         }
         show(currentTab);
+        const rail = document.querySelector(".sections");
+        const selected = rail.querySelector(".picked");
+        if (rail.scrollWidth > rail.clientWidth)
+          rail.scrollLeft = selected.offsetLeft - rail.clientWidth / 3;
+
         wireSites(o);
         $("pickField").oninput = (e) => {
           e.stopPropagation();
@@ -1696,6 +1737,12 @@
           (b) =>
             (b.onclick = () => {
               show(b.dataset.tab);
+              for (const link of document.querySelectorAll("#nav a"))
+                link.classList.toggle(
+                  "on",
+                  link.hash ===
+                    (currentTab === "providers" ? "#providers" : "#settings"),
+                );
               history.replaceState(null, "", "#settings/" + currentTab);
               window.scrollTo(0, 0);
             }),
@@ -1750,6 +1797,8 @@
           const invalid = form.querySelector(":invalid");
           if (invalid) {
             show(invalid.closest(".group").id.slice(6));
+            const panel = invalid.closest(".sitePanel");
+            if (panel) panel.hidden = false;
             invalid.reportValidity();
             return;
           }

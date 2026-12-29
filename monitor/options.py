@@ -346,8 +346,20 @@ field("webhook", "telegram_photo", "附带成品海报")
 field("webhook", "notify_events", "触发事件", "multi", labels("success failed error", "成功 失败 异常"))
 field("webhook", "notify_timeout", "通知超时（秒）", "number", [1, 120])
 
+ACTOR_FLAGS = {
+    "actor_photo_net": "通过 Gfriends 获取网络头像",
+    "actor_photo_miss": "只补充缺失的头像",
+    "graphis_backdrop": "Graphis 背景图",
+    "graphis_face": "Graphis 人像",
+    "graphis_new": "优先使用 Graphis 新图",
+}
+field(
+    "actress", "actor_photo_folder", "本地头像目录", "text", None, "关闭网络头像后使用此目录。请填写 /media 下的路径。"
+)
+for k, v in ACTOR_FLAGS.items():
+    field("actress", k, v)
 SECRETS = {f["key"] for f in FIELDS if f["kind"] == "secret"}
-VIRTUAL = {"auto_photo", "write_nfo"}
+VIRTUAL = {"auto_photo", "write_nfo", *ACTOR_FLAGS}
 
 
 def get(d, name):
@@ -371,6 +383,7 @@ def merge(base, options):
     for name, item, flag in [
         ("download_files", "nfo", "write_nfo"),
         ("emby_on", "actor_photo_auto", "auto_photo"),
+        *(("emby_on", key, key) for key in ACTOR_FLAGS),
     ]:
         if flag not in options:
             continue
@@ -387,6 +400,7 @@ def public(profile, opts):
         write_nfo=opts.get("write_nfo", True),
         auto_photo="actor_photo_auto" in d["emby_on"],
     )
+    d.update({k: k in d["emby_on"] for k in ACTOR_FLAGS})
     result = {}
     for f in FIELDS:
         k = f["key"]
@@ -456,6 +470,10 @@ def validate(values, old, profile):
         raise ValueError("请启用 NFO 后再使用元数据变量")
     if view["use_proxy"] and not view["proxy"]:
         raise ValueError("请填写代理地址")
+    if out.get("actor_photo_folder"):
+        path = Path(out["actor_photo_folder"])
+        if not path.is_relative_to("/media") or path.resolve() != path or not path.is_dir():
+            raise ValueError("请选择 /media 下已有的本地头像目录")
     if view["trigger_enabled"] and len(out.get("webhook_token", "")) < 24:
         raise ValueError("请设置至少 24 位触发令牌")
     if view["webhook_enabled"] and not view["webhook_url"]:

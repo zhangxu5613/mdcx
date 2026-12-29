@@ -68,7 +68,12 @@ FIELDS = dict(
 slots = threading.BoundedSemaphore(4)
 
 
+ACTOR_ORIGINS = {"gfriends": "https://github.com", "graphis": "https://graphis.ne.jp"}
+
+
 def address(site, profile):
+    if site in ACTOR_ORIGINS:
+        return ACTOR_ORIGINS[site]
     if site == "official":
         return ""
     base = SITES[site]
@@ -92,7 +97,11 @@ def probe(site, profile):
 
     import httpx
 
-    if site not in SITES or not (url := address(site, profile)) or not valid_origin(url):
+    if (
+        (site not in SITES and site not in ACTOR_ORIGINS)
+        or not (url := address(site, profile))
+        or not valid_origin(url)
+    ):
         raise ValueError("该站点没有可测试的固定公网地址")
     if not slots.acquire(False):
         raise ValueError("测速繁忙，请稍后再试")
@@ -105,7 +114,9 @@ def probe(site, profile):
             for item in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM):
                 ip = ipaddress.ip_address(item[4][0])
                 if not ip.is_global or ip.is_multicast:
-                    raise ValueError("不允许探测本地地址")
+                    return dict(
+                        label="DNS 非公网地址", status=0, ms=round((time.monotonic() - t) * 1000), at=int(time.time())
+                    )
         with httpx.Client(
             proxy=proxy, timeout=min(15, profile["timeout"]), trust_env=False, follow_redirects=False
         ) as client:
