@@ -404,6 +404,10 @@ class TestRouting(unittest.TestCase):
         self.assertEqual(s.state(q="no-such")["filtered_total"], 0)
         one = s.state(status="success", q="IPZZ")["jobs"][0]
         self.assertEqual(one["elapsed"], 3.25)
+        self.assertEqual(s.ids(status="waiting"), [])
+        self.assertEqual(s.ids(status="error"), [])
+        self.assertEqual(s.ids(status="success,unknown"), [1])
+        self.assertEqual(s.ids(status="failed,error"), [2])
 
     def test_ids_and_chips(self):
         import time

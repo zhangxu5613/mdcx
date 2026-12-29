@@ -967,8 +967,12 @@ def detail(job_id):
 def history_where(db, status="", task="", q="", no_subtitle=False, no_result=False, manual=False):
     show = overrides(db).get("show_resolved", True)
     statuses = set()
+    raw = {"success", "resolved", "failed", "error", "running", "queued", "waiting", "duplicate"}
     for key in ([s.strip() for s in status.split(",")] if status else []):
-        statuses.update(STATUS_FILTERS.get(key, ()))
+        if key in STATUS_FILTERS:
+            statuses.update(STATUS_FILTERS[key])
+        elif key in raw:
+            statuses.add(key)
     clauses = ["(? OR status!='resolved')"]
     params = [show]
     if statuses:
