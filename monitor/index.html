@@ -770,6 +770,40 @@
         resize: vertical;
         min-height: 75px;
       }
+      .dirExclusions {
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 10px;
+        background: var(--paper);
+      }
+      .dirExclusions:focus-within {
+        outline: 2px solid var(--fg);
+        outline-offset: 2px;
+      }
+      #autoExcluded {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--sub);
+      }
+      #autoExcluded span {
+        background: var(--shade);
+        color: var(--fg);
+        font-weight: 600;
+        padding: 4px 9px;
+        border-radius: 5px;
+        overflow-wrap: anywhere;
+      }
+      .field .dirExclusions textarea {
+        display: block;
+        min-height: 30px;
+        padding: 8px 0 0;
+        border: none;
+        outline: none;
+        box-shadow: none;
+      }
       .field .pill {
         border-radius: 50px;
         appearance: none;
@@ -1863,6 +1897,14 @@
                   ? "required"
                   : "") +
               ">";
+          if (k === "blocked_dirs") {
+            ctrl =
+              '<div class="dirExclusions"><div id="autoExcluded" aria-live="polite"></div><textarea rows="1" id="' +
+              id +
+              '" placeholder="添加其他文件夹，用逗号分隔">' +
+              esc(v.join(", ")) +
+              "</textarea></div>";
+          }
           pane[tab] += line(id, label, hint, ctrl, cls);
         }
         pane.naming +=
@@ -2015,6 +2057,26 @@
               window.scrollTo(0, 0);
             }),
         );
+        function updateDefaultExclusions() {
+          const normalize = (id) =>
+            $(id).value.trim().replace(/\/+/g, "/").replace(/\/$/, "");
+          const root = normalize("source");
+          const automatic = $("autoExcluded");
+          automatic.replaceChildren();
+          if (root !== "/media") return;
+          for (const id of ["success", "failure"]) {
+            const path = normalize(id);
+            if (!path.startsWith(root + "/")) continue;
+            const chip = document.createElement("span");
+            chip.textContent = path.slice(root.length + 1);
+            chip.title = path;
+            automatic.append(chip);
+          }
+          if (automatic.childElementCount) automatic.append("自动排除");
+        }
+        for (const id of ["source", "success", "failure"])
+          $(id).addEventListener("input", updateDefaultExclusions);
+        updateDefaultExclusions();
         function preview() {
           const sample = {
             source: "TEST-123",
