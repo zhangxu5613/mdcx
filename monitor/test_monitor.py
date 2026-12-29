@@ -26,6 +26,7 @@ class TestRouting(unittest.TestCase):
             failure=str(root / "B"),
             stable=5,
             enabled=True,
+            workers=5,
         )
         st = patch.multiple(s, MEDIA=root, STATE=root, PROFILE=root, DEFAULT=cfg, scanning=False)
         st.start()
@@ -498,6 +499,28 @@ class TestRouting(unittest.TestCase):
         self.assertEqual(s.ids(), [])
         with s.database() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM job_logs").fetchone()[0], 0)
+
+    def test_workers_setting(self):
+        import json
+
+        with s.database() as db:
+            self.assertEqual(db.execute("SELECT value FROM settings").fetchone()[0].count('"workers"'), 1)
+            self.assertEqual(s.worker_count(db), 5)
+            db.execute("UPDATE settings SET value=?", (json.dumps({**s.DEFAULT, "workers": 3}),))
+            self.assertEqual(s.worker_count(db), 3)
+            db.execute("UPDATE settings SET value=?", (json.dumps({**s.DEFAULT, "workers": 99}),))
+            self.assertEqual(s.worker_count(db), 8)
+            db.execute("UPDATE settings SET value=?", (json.dumps({k: v for k, v in s.DEFAULT.items() if k != "workers"}),))
+        s.initialize()
+        with s.database() as db:
+            self.assertEqual(s.config(db)["workers"], 5)
+        s.change({"action": "save", **{**s.DEFAULT, "workers": 2}})
+        with s.database() as db:
+            self.assertEqual(s.config(db)["workers"], 2)
+        with self.assertRaises(ValueError):
+            s.change({"action": "save", **{**s.DEFAULT, "workers": 0}})
+        with self.assertRaises(ValueError):
+            s.change({"action": "save", **{**s.DEFAULT, "workers": 9}})
 
 
 if __name__ == "__main__":

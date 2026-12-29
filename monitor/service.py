@@ -37,6 +37,7 @@ DEFAULT = dict(
     failure="/media/B",
     stable=60,
     enabled=True,
+    workers=5,
 )
 STATUS_FILTERS = {
     "success": ("success", "resolved"),
@@ -91,6 +92,9 @@ def initialize():
         cleanup.initialize(db)
         subtitles.initialize(db)
         db.execute("INSERT OR IGNORE INTO settings VALUES(1,?)", (json.dumps(DEFAULT),))
+        saved = json.loads(db.execute("SELECT value FROM settings WHERE id=1").fetchone()[0])
+        if any(k not in saved for k in DEFAULT):
+            db.execute("UPDATE settings SET value=? WHERE id=1", (json.dumps({**DEFAULT, **saved}),))
         db.execute("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)")
         if not db.execute("SELECT 1 FROM migrations WHERE name='catalog42'").fetchone():
             old = overrides(db)
@@ -552,8 +556,54 @@ def process_one(runner=scrape):
     return True
 
 
+def worker_count(db):
+    try:
+        return max(1, min(8, int(config(db).get("workers", DEFAULT["workers"]))))
+    except (TypeError, ValueError):
+        return DEFAULT["workers"]
+
+
+def _scrape_worker(slot):
+    global warning
+    while True:
+        try:
+            with database() as db:
+                want = worker_count(db)
+            if slot >= want:
+                return
+            if process_one():
+                continue
+        except Exception as e:
+            warning = str(e)[:250]
+            print(warning)
+        time.sleep(1)
+
+
 def loop(work):
     global warning
+    if work == process_one:
+        threads = []
+        while True:
+            try:
+                with database() as db:
+                    want = worker_count(db)
+            except Exception as e:
+                warning = str(e)[:250]
+                print(warning)
+                want = DEFAULT["workers"]
+            live = {int(t.name.split("-")[-1]): t for t in threads if t.is_alive()}
+            threads = [live[s] for s in sorted(live) if s < want]
+            for slot in range(want):
+                if slot not in live:
+                    t = threading.Thread(
+                        target=_scrape_worker,
+                        args=(slot,),
+                        name="scrape-" + str(slot),
+                        daemon=True,
+                    )
+                    t.start()
+                    threads.append(t)
+            time.sleep(1)
     while True:
         try:
             if work():
@@ -587,6 +637,8 @@ def change(data):
             new = {k: data[k] for k in DEFAULT}
             if type(new["stable"]) != int or not 5 <= new["stable"] <= 3600 or type(new["enabled"]) != bool:
                 raise ValueError("稳定时间应为 5 至 3600 秒")
+            if "workers" in new and (type(new["workers"]) != int or not 1 <= new["workers"] <= 8):
+                raise ValueError("同时刮削任务数应为 1 至 8")
             if key(cfg) != key(new) and db.execute("SELECT 1 FROM jobs WHERE status='running'").fetchone():
                 raise ValueError("请等待当前任务结束再更换路径")
             if "options" in data:
