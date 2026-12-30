@@ -1458,7 +1458,14 @@ if __name__ == "__main__":
     threading.Thread(target=scheduled_probes, daemon=True).start()
     for fn in (scan, process_one, lambda: subtitles.process(sys.modules[__name__])):
         threading.Thread(target=loop, args=(fn,), daemon=True).start()
-    SOCK.unlink(missing_ok=True)
-    with socketserver.ThreadingUnixStreamServer(str(SOCK), Handler) as server:
-        SOCK.chmod(0o660)
-        server.serve_forever()
+    port = int(os.environ.get("MONITOR_PORT", "0"))
+    host = os.environ.get("MONITOR_HOST", "127.0.0.1")
+    if port:
+        with socketserver.ThreadingTCPServer((host, port), Handler) as server:
+            server.daemon_threads = True
+            server.serve_forever()
+    else:
+        SOCK.unlink(missing_ok=True)
+        with socketserver.ThreadingUnixStreamServer(str(SOCK), Handler) as server:
+            SOCK.chmod(0o660)
+            server.serve_forever()

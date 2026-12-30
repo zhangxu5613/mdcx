@@ -1,41 +1,19 @@
 services:
-  mdcx-monitor:
-    build:
-      context: .
-      dockerfile: Dockerfile
+  mdcx:
+    build: ./source/monitor
     image: zhangxu5613/mdcx:monitor-video
-    container_name: mdcx-monitor
+    container_name: mdcx
     restart: unless-stopped
-    init: true
     environment:
+      MONITOR_HOST: 0.0.0.0
+      MONITOR_PORT: 9090
       MONITOR_REVISION: ${MONITOR_REVISION:-local}
-    command: ["sh", "/app/monitor/launch.sh"]
-    user: "${MDCX_UID:-1000}:${MDCX_GID:-1001}"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    mem_limit: 780m
-    tmpfs:
-      - /tmp:mode=1777,size=128m
-    volumes:
-      - ./:/app/monitor:ro
-      - ../source/mdcx:/app/mdcx:ro
-      - ../config:/profile:ro
-      - ../media:/media
-      - ../monitor-data:/state
-      - /var/run-mdcx:/socket
-
-  mdcx-port:
-    image: zhangxu5613/mdcx:monitor-video
-    container_name: mdcx-port
-    restart: unless-stopped
-    depends_on:
-      - mdcx-monitor
-    command: ["python", "/app/monitor/port_proxy.py"]
     ports:
       - "9090:9090"
     volumes:
-      - ./:/app/monitor:ro
-      - /var/run-mdcx:/socket
-    security_opt:
-      - no-new-privileges:true
+      - ./source/monitor:/app/monitor:ro
+      - ./source/mdcx:/app/mdcx:ro
+      - ./config:/profile:ro
+      - ./media:/media
+      - ./monitor-data:/state
+    command: ["sh", "/app/monitor/launch.sh"]
