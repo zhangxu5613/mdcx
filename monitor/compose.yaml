@@ -26,14 +26,12 @@ services:
       - /var/run-mdcx:/socket
 
   mdcx-port:
-    image: alpine/socat:1.8.0.1
+    image: zhangxu5613/mdcx:monitor-video
     container_name: mdcx-port
     restart: unless-stopped
     depends_on:
       - mdcx-monitor
-    command:
-      - TCP-LISTEN:9090,fork,reuseaddr,bind=0.0.0.0
-      - UNIX-CONNECT:/socket/monitor.sock
+    command: ["python", "/app/monitor/port_proxy.py"]
     ports:
       - "9090:9090"
     volumes:
