@@ -1,6 +1,6 @@
 services:
   mdcx:
-    build: ./source/monitor
+    build: .
     image: zhangxu5613/mdcx:monitor-video
     container_name: mdcx
     restart: unless-stopped
@@ -11,7 +11,7 @@ services:
     ports:
       - "9090:9090"
     volumes:
-      - ./source/monitor:/app/monitor:ro
+      - ./:/app/monitor:ro
       - ./source/mdcx:/app/mdcx:ro
       - ./config:/profile:ro
       - ./media:/media
