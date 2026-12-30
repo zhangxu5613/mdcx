@@ -1747,6 +1747,14 @@
         <button type="button" class="primary" id="pickerConfirm">选择</button>
       </div>
       <div id="pickerList"></div>
+      <div id="subMode" hidden>
+        <div class="actions">
+          <label><input type="radio" name="submode" value="missing" checked> 跳过已有字幕</label>
+          <label><input type="radio" name="submode" value="all"> 全部下载</label>
+        </div>
+        <p class="hint">递归处理子目录。自动跳过 A、B 输出目录，需要时可单独选择。检测同名外挂及可识别的内嵌字幕轨，无法识别画面硬字幕。</p>
+      </div>
+      <p class="hint" id="pickerError" role="alert"></p>
     </dialog>
     <dialog id="detail">
       <div class="mdc" id="detailBody"></div>
@@ -1788,6 +1796,7 @@
       const pages = {
         home: "主界面",
         task: "手动任务",
+        subtitle: "手动字幕",
         history: "刮削记录",
         duplicates: "重复文件",
         files: "文件管理",
@@ -1835,6 +1844,9 @@
         historyView = localStorage.mdcxView || "list",
         historyCols = JSON.parse(localStorage.mdcxCols || "{}"),
         pickerMode = "folder",
+        pickingSubs = false,
+        subBatch = 0,
+        pickerSeq = 0,
         pickerPath = "",
         pickerSelected = "",
         paused = false,
@@ -2575,6 +2587,8 @@
               '<div class="empty"><b>暂无重复文件</b><p>新任务匹配到已成功刮削的视频后，会在这里显示两个路径和匹配依据。</p><a href="#task" class="btn">前往扫描</a></div>');
         } else if (page == "history") {
           html = alert + ngHistory();
+        } else if (page == "subtitle") {
+          html = subtitlePage(data.subtasks);
         } else if (page == "task") {
           html =
             head(
@@ -2595,6 +2609,7 @@
             " 秒后开始刮削。手动选择文件夹或单个文件可直接创建任务并分配任务 ID，无需等待稳定时间。</p><small>上次检查　" +
             dt(data.last) +
             "</small>" +
+            '<p><a class="btn" href="#subtitle">手动下载字幕 →</a></p>'+
             section("任务列表", "<small>按任务 ID 展示</small>") +
             ((data.tasks || []).length
               ? (data.tasks || [])
@@ -3618,19 +3633,75 @@
         },
         true,
       );
-      async function openPicker(mode) {
+      function subtitlePage(r) {
+        const labels = {
+          queued: "排队中",
+          running: "下载中",
+          failed: "未下载",
+          success: "已下载",
+          skipped: "已跳过",
+        };
+        const title = r.batch ? "字幕任务 #" + r.batch : "手动字幕";
+        const buttons = r.batch
+          ? '<a href="#subtitle" class="btn">返回任务列表</a>'
+          : '<a href="#settings/subtitles" class="btn">字幕设置</a>';
+        const intro = r.batch
+          ? ""
+          : '<p class="hint">按 NFO 或文件名中的番号搜索 Subtitle Cat，字幕保存在视频旁。无需刮削记录，不覆盖已有文件。单文件直接查找，文件夹可过滤已有字幕。</p><div class="actions">' +
+            btn("subFolder", icon("files") + "选择文件夹", "primary") +
+            btn("subFile", "选择单个视频") +
+            "</div>";
+        const summaries =
+          r.batches
+            .map((t) => {
+              const pending = t.total - t.done - t.failed - t.skipped - t.running;
+              return `<div class="item"><span class="tag task">#${t.id}</span><div>${esc(t.path)}<small>${t.mode === "all" ? "全部下载" : "跳过已有字幕"} · 共 ${t.total} 个 · 已下载 ${t.done} · 跳过 ${t.skipped} · 未下载 ${t.failed} · 下载中 ${t.running} · 排队 ${pending}</small></div><time>${dt(t.created)}</time>${r.batch ? "" : '<a class="btn" href="#subtitle/' + t.id + '">查看结果</a>'}</div>`;
+            })
+            .join("") || '<div class="empty">暂无字幕任务</div>';
+        const files = r.files
+          .map(
+            (f) =>
+              `<div class="item"><span class="tag ${f.status}">${labels[f.status]}</span><div>${esc(f.path)}<small>${esc(f.note)}</small></div></div>`,
+          )
+          .join("");
+        const nav =
+          '<div class="actions">' +
+          (offset ? btn("prev", "上一页") : "") +
+          (offset + 50 < r.total ? btn("next", "下一页") : "") +
+          btn("refresh", "刷新") +
+          "</div>";
+        return (
+          head(title, buttons) + intro + section(r.batch ? "视频明细" : "字幕任务", nav) + summaries + files
+        );
+      }
+      async function openPicker(mode, subs = false) {
+        pickingSubs = subs;
+        $("subMode").hidden = !subs || mode !== "folder";
+        document.querySelector("[name=submode][value=missing]").checked = true;
         pickerMode = mode;
         pickerPath = "";
         pickerSelected = "";
         $("pickerTitle").textContent = mode === "folder" ? "选择文件夹创建任务" : "选择单个文件创建任务";
         $("pickerConfirm").textContent = mode === "folder" ? "选择当前文件夹" : "选择此文件";
         $("pickerConfirm").disabled = mode === "file";
-        await renderPicker();
+        if (subs) {
+          $("pickerTitle").textContent = mode === "folder" ? "选择字幕下载目录" : "选择视频下载字幕";
+          $("pickerConfirm").textContent = mode === "folder" ? "下载当前文件夹字幕" : "下载此视频字幕";
+        }
+        $("pickerList").innerHTML = "";
         $("picker").showModal();
+        await renderPicker();
       }
       async function renderPicker() {
+        const n = ++pickerSeq;
+        $("pickerError").textContent = "";
+        $("pickerList").textContent = "正在读取目录…";
+        $("pickerConfirm").disabled = true;
         try {
-          const r = await request("browse?path=" + encodeURIComponent(pickerPath));
+          const r = await request(
+            "browse?path=" + encodeURIComponent(pickerPath) + (pickingSubs ? "&subtitle=1" : ""),
+          );
+          if (n !== pickerSeq) return;
           pickerPath = r.path;
           $("pickerPath").textContent = "/media" + (r.path ? "/" + r.path : "");
           const body =
@@ -3661,10 +3732,14 @@
             b.onclick = () => {
               pickerSelected = b.dataset.file;
               $("pickerConfirm").disabled = false;
-              renderPicker();
+              for (const el of $("pickerList").querySelectorAll("[data-file]"))
+                el.classList.toggle("on", el === b);
             };
         } catch (e) {
-          toast(e.message);
+          if (n === pickerSeq) {
+            $("pickerList").textContent = "";
+            $("pickerError").textContent = e.message;
+          }
         }
       }
       async function createTask() {
@@ -3674,12 +3749,25 @@
           return;
         }
         try {
-          const r = await request("action", { action: "task", path: "/media" + (chosen ? "/" + chosen : "") });
+          $("pickerConfirm").disabled = true;
+          const path = "/media" + (chosen ? "/" + chosen : "");
+          if (pickingSubs) {
+            const mode =
+              pickerMode === "file" ? "all" : document.querySelector("[name=submode]:checked").value;
+            const task = await request("action", { action: "manual_subtitle", path, mode });
+            $("picker").close();
+            toast("加入字幕队列 " + task.count + " 个" + (task.busy ? "，已在队列 " + task.busy + " 个" : ""));
+            location.hash = "#subtitle/" + task.task;
+            return;
+          }
+          const r = await request("action", { action: "task", path });
           $("picker").close();
           toast("已创建任务 #" + r.task);
           await refresh();
         } catch (e) {
-          toast(e.message);
+          $("pickerError").textContent = e.message;
+        } finally {
+          $("pickerConfirm").disabled = false;
         }
       }
       function logLevel(msg) {
@@ -3870,6 +3958,7 @@
               (page === "duplicates" ? "&duplicates" : "") +
               (page === "history" && historyParams() ? "&" + historyParams() : ""),
           );
+          if (page === "subtitle") result.subtasks = await request("state?offset=" + offset + "&subtasks=" + subBatch);
           if (page == "settings") result.options = await request("options");
           if (n == seq) {
             data = result;
@@ -3907,6 +3996,7 @@
         historyMoreOpen = false;
         historyColsOpen = false;
         historyChips = { noSubtitle: false, noResult: false, manual: false };
+        subBatch=page==="subtitle" && /^\d+$/.test(tab||"") ? Number(tab) : 0;
         historyTask = page === "history" && /^\d+$/.test(tab || "") ? tab : "";
         selectedJobs.clear();
         selectedAllFiltered = false;
@@ -3956,6 +4046,8 @@
           $("pickerConfirm").disabled = true;
           renderPicker();
         } else if (a == "detailClose") $("detail").close();
+        else if (a == "subFolder") openPicker("folder",true);
+        else if (a == "subFile") openPicker("file",true);
         else if (a == "pickFolder") openPicker("folder");
         else if (a == "pickFile") openPicker("file");
         else if (a == "selectAllFiltered") selectAllFiltered();

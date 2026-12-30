@@ -2,6 +2,7 @@
 
 import os
 import re
+import subprocess
 import tempfile
 import time
 import xml.etree.ElementTree as ET
@@ -112,6 +113,18 @@ def search(client, key, langs):
 
 
 def initialize(db):
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS sub_batches(
+            id INTEGER PRIMARY KEY, path TEXT, mode TEXT, created REAL);
+        CREATE TABLE IF NOT EXISTS sub_files(
+            id INTEGER PRIMARY KEY, batch INTEGER, path TEXT, signature TEXT,
+            status TEXT DEFAULT 'queued', note TEXT DEFAULT '');
+        CREATE INDEX IF NOT EXISTS sub_batch ON sub_files(batch,status);
+        CREATE INDEX IF NOT EXISTS sub_queue ON sub_files(status,id);
+        CREATE UNIQUE INDEX IF NOT EXISTS sub_active ON sub_files(path)
+            WHERE status IN ('queued','running');
+        UPDATE sub_files SET status='queued' WHERE status='running';
+    """)
     db.execute("CREATE TABLE IF NOT EXISTS subtitles(job INTEGER PRIMARY KEY,status TEXT,note TEXT,updated REAL)")
     db.execute("UPDATE subtitles SET status='queued',note='等待下载' WHERE status='running'")
 
@@ -125,28 +138,161 @@ def queue(db, job):
     )
 
 
-def download(service, job, cfg, opts):
+def allowed(path, root, mounts):
+    return (
+        path.is_relative_to(root)
+        and not any(p.startswith(".") for p in path.relative_to(root).parts)
+        and not any(path.is_relative_to(m) for m in mounts)
+        and path.resolve() == path
+    )
+
+
+def create(service, data):
+    root = service.MEDIA
+    path = Path(data.get("path", ""))
+    mode = data.get("mode", "missing")
+    mounts = service.submounts()
+    if not allowed(path, root, mounts) or mode not in ("missing", "all"):
+        raise ValueError("请选择 /media 内的真实视频或目录和有效下载方式")
+    with service.database() as db:
+        cfg = service.config(db)
+        extensions = service.media_extensions(service.overrides(db))
+
+    def candidates():
+        if path.is_file():
+            yield path
+            return
+        if not path.is_dir():
+            raise ValueError("目录或文件已不存在")
+
+        def failed(exc):
+            raise exc
+
+        # Do not scan the output trees twice. Users can explicitly select either tree.
+        skip = service.exclusions(cfg) | mounts
+        for folder, dirs, files in os.walk(path, onerror=failed):
+            parent = Path(folder)
+            dirs[:] = sorted(
+                d
+                for d in dirs
+                if not d.startswith(".")
+                and not d.endswith((".part", ".tmp", ".downloading"))
+                and parent / d not in skip
+                and not (parent / d).is_symlink()
+            )
+            for name in sorted(files):
+                if not name.startswith("."):
+                    yield parent / name
+
+    rows = []
+    for f in candidates():
+        if f.suffix.lower() in extensions and allowed(f, root, mounts) and f.is_file() and f.stat().st_size:
+            rows.append((str(f), service.signature(f)))
+    if not rows:
+        raise ValueError("没有找到可处理的视频文件")
+    with service.database() as db:
+        batch = db.execute(
+            "INSERT INTO sub_batches(path,mode,created) VALUES(?,?,?)", (str(path), mode, time.time())
+        ).lastrowid
+        count = db.executemany(
+            "INSERT OR IGNORE INTO sub_files(batch,path,signature) VALUES(?,?,?)", ((batch, f, sig) for f, sig in rows)
+        ).rowcount
+        if not count:
+            raise ValueError("所选视频已在字幕队列中")
+        service.log(db, f"手动字幕 #{batch} · {path} · 加入 {count} 个视频")
+        return {"task": batch, "count": count, "busy": len(rows) - count}
+
+
+def listing(db, batch, offset):
+    if batch:
+        where = " WHERE b.id=?"
+        args = (batch,)
+    else:
+        where = ""
+        args = ()
+    batches = [
+        dict(r)
+        for r in db.execute(
+            """SELECT b.*,count(*) total,
+        sum(f.status='success') done,sum(f.status='skipped') skipped,
+        sum(f.status='failed') failed,sum(f.status='running') running
+        FROM sub_batches b JOIN sub_files f ON f.batch=b.id"""
+            + where
+            + " GROUP BY b.id ORDER BY b.id DESC LIMIT 50 OFFSET ?",
+            (*args, 0 if batch else offset),
+        )
+    ]
+    files = (
+        [
+            dict(r)
+            for r in db.execute(
+                "SELECT path,status,note FROM sub_files WHERE batch=? ORDER BY id LIMIT 50 OFFSET ?", (batch, offset)
+            )
+        ]
+        if batch
+        else []
+    )
+    total = (
+        (batches[0]["total"] if batches else 0)
+        if batch
+        else db.execute("SELECT count(*) FROM sub_batches").fetchone()[0]
+    )
+    return {"batches": batches, "files": files, "total": total, "batch": batch}
+
+
+def embedded(video):
+    try:
+        data = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-protocol_whitelist",
+                "file",
+                "-format_whitelist",
+                "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,flv,asf,rm,ogg",
+                "-select_streams",
+                "s",
+                "-show_entries",
+                "stream=index",
+                "-of",
+                "csv=p=0",
+                str(video),
+            ],
+            timeout=12,
+            stderr=subprocess.DEVNULL,
+        )
+        return bool(data.strip())
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def download(service, job, cfg, opts, manual=False):
     video = Path(job["result"])
 
     def check():
         if (
-            not video.is_relative_to(Path(cfg["success"]))
+            not video.is_relative_to(service.MEDIA if manual else Path(cfg["success"]))
             or video.resolve() != video
             or not video.is_file()
             or service.signature(video) != job["signature"]
             or any(video.is_relative_to(m) for m in service.submounts())
         ):
-            raise ValueError("成功输出已失效")
+            raise ValueError("视频已变动")
 
     def exists():
         return any(
-            p.name.startswith(video.stem + ".") and p.suffix.lower() in service.features.SUBS
+            p.name.casefold().startswith(video.stem.casefold() + ".")
+            and p.suffix.lower() in service.features.SUBS
+            and p.is_file()
             for p in video.parent.iterdir()
         )
 
     check()
     if opts["subtitle_skip"] and exists():
         return "已有外挂字幕"
+    if manual and opts["subtitle_skip"] and embedded(video):
+        return "已有内嵌字幕轨"
     key = number(video, job["source"])
     if not key:
         return "无法识别唯一番号"
@@ -159,7 +305,7 @@ def download(service, job, cfg, opts):
     lang, text = hit
     dest = video.with_name(video.stem + "." + lang + ".srt")
     with service.lock, service.database() as db:
-        if service.key(service.config(db)) != job["config"]:
+        if not manual and service.key(service.config(db)) != job["config"]:
             raise ValueError("目录配置已改变")
         check()
         if opts["subtitle_skip"] and exists():
@@ -172,7 +318,15 @@ def download(service, job, cfg, opts):
             try:
                 os.link(tmp.name, dest, follow_symlinks=False)
             except FileExistsError:
-                return "目标字幕已存在，未覆盖"
+                if not manual or opts["subtitle_skip"] or dest.is_symlink() or not dest.is_file():
+                    return "目标字幕已存在，未覆盖"
+                if dest.stat().st_size == tmp.tell() and dest.read_bytes() == text.encode():
+                    return "已有相同字幕"
+                dest = video.with_name(video.stem + ".subtitlecat." + lang + ".srt")
+                try:
+                    os.link(tmp.name, dest, follow_symlinks=False)
+                except FileExistsError:
+                    return "目标字幕已存在，未覆盖"
     return "已下载 " + LANG[lang] + " · " + dest.name
 
 
@@ -180,15 +334,24 @@ def process(service):
     with service.database() as db:
         job = db.execute("""SELECT j.* FROM subtitles s JOIN jobs j ON s.job=j.id
             WHERE s.status='queued' AND j.status='success' ORDER BY s.updated LIMIT 1""").fetchone()
-        if not job:
-            return False
+        manual = job is None
+        if manual:
+            job = db.execute("""SELECT f.id,f.path AS source,f.path AS result,f.signature,b.mode,b.id batch
+                                FROM sub_files f JOIN sub_batches b ON b.id=f.batch
+                                WHERE f.status='queued' ORDER BY f.id LIMIT 1""").fetchone()
+            if not job:
+                return False
         cfg = service.config(db)
         opts = {**service.opt.CUSTOM, **service.json.loads(service.profile().read_text()), **service.overrides(db)}
-        db.execute("UPDATE subtitles SET status='running',note='正在下载' WHERE job=?", (job["id"],))
+        if manual:
+            opts["subtitle_skip"] = job["mode"] == "missing"
+            db.execute("UPDATE sub_files SET status='running' WHERE id=?", (job["id"],))
+        else:
+            db.execute("UPDATE subtitles SET status='running',note='正在下载' WHERE job=?", (job["id"],))
     try:
-        if job["config"] != service.key(cfg):
+        if not manual and job["config"] != service.key(cfg):
             raise ValueError("目录配置已改变")
-        msg = download(service, job, cfg, opts)
+        msg = download(service, job, cfg, opts, manual)
     except httpx.HTTPStatusError as exc:
         msg = f"站点返回 HTTP {exc.response.status_code}"
     except httpx.HTTPError:
@@ -196,12 +359,23 @@ def process(service):
     except (OSError, ValueError, RuntimeError) as exc:
         msg = (
             "下载失败 · " + str(exc)[:120]
-            if isinstance(exc, ValueError) and str(exc) in ("响应过大", "目录配置已改变", "成功输出已失效")
+            if isinstance(exc, ValueError) and str(exc) in ("响应过大", "目录配置已改变", "视频已变动")
             else "下载失败，请检查站点或写入权限"
         )
     except Exception:
         msg = "字幕解析失败"
     with service.database() as db:
+        if manual:
+            status = (
+                "success"
+                if msg.startswith("已下载")
+                else "skipped"
+                if msg.startswith(("已有", "目标字幕已存在"))
+                else "failed"
+            )
+            db.execute("UPDATE sub_files SET status=?,note=? WHERE id=?", (status, msg, job["id"]))
+            service.log(db, f"手动字幕 #{job['batch']} · {job['source']} · {msg}")
+            return status == "skipped" and msg.startswith("已有")
         db.execute("UPDATE subtitles SET status='done',note=?,updated=? WHERE job=?", (msg, time.time(), job["id"]))
         service.log(db, f"字幕 #{job['id']} · Subtitle Cat · " + msg)
     return False

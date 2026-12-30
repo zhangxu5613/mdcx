@@ -666,6 +666,8 @@ def change(data):
     if action == "scan":
         scan(True)
         return
+    if action == "manual_subtitle":
+        return subtitles.create(sys.modules[__name__], data)
     if action == "task":
         return {"ok": True, "task": create_task(data)}
     if action == "delete":
@@ -765,7 +767,7 @@ def media_extensions(options):
     } - {".strm"}
 
 
-def browse(rel=""):
+def browse(rel="", subtitle=False):
     rel = str(rel or "").strip("/")
     parts = Path(rel).parts
     if ".." in parts or any(p.startswith(".") for p in parts):
@@ -777,18 +779,20 @@ def browse(rel=""):
         cfg = config(db)
         options = {**opt.CUSTOM, **overrides(db)}
     extensions = media_extensions(options)
-    skip = exclusions(cfg) | submounts()
+    skip = submounts() if subtitle else exclusions(cfg) | submounts()
+    if any(current.is_relative_to(s) for s in skip):
+        raise ValueError("不可访问该目录")
     folders, files = [], []
     for entry in sorted(current.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold())):
         if entry.name.startswith(".") or entry.is_symlink():
             continue
-        if any(entry.is_relative_to(s) or s.is_relative_to(entry) for s in skip):
+        if any(entry.is_relative_to(s) or (not subtitle and s.is_relative_to(entry)) for s in skip):
             continue
         if entry.is_dir():
             folders.append(dict(name=entry.name, path=str(entry.relative_to(MEDIA))))
         elif entry.is_file() and entry.suffix.lower() in extensions:
             files.append(dict(name=entry.name, path=str(entry.relative_to(MEDIA)), size=entry.stat().st_size))
-    return dict(path=str(current.relative_to(MEDIA)), folders=folders, files=files)
+    return dict(path="" if current==MEDIA else str(current.relative_to(MEDIA)), folders=folders, files=files)
 
 
 def create_task(data):
@@ -1220,6 +1224,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 offset = min(max(int(q.get("offset", ["0"])[0]), 0), 9999999)
             except ValueError:
                 offset = 0
+            if "subtasks" in q:
+                try:
+                    batch = int(q["subtasks"][0])
+                    if not 0 <= batch < 2**63:
+                        raise ValueError
+                except ValueError:
+                    return self.reply({"error": "无效字幕任务"}, 400)
+                with database() as db:
+                    return self.reply(subtitles.listing(db, batch, offset))
             self.reply(
                 state(
                     offset,
@@ -1255,7 +1268,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply({"error": "图片不存在"}, 404)
         elif parts.path == "/browse":
             q = parse_qs(parts.query, keep_blank_values=True)
-            self.reply(browse(q.get("path", [""])[0]))
+            try:
+                self.reply(browse(q.get("path", [""])[0], "subtitle" in q))
+            except (ValueError, OSError, RuntimeError):
+                self.reply({"error": "目录不存在或不可访问"}, 400)
         elif parts.path == "/detail":
             q = parse_qs(parts.query, keep_blank_values=True)
             try:
@@ -1299,8 +1315,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self.reply({"error": "地址或代理无效，或同时测试过多，请检查配置后重试"}, 400)
                 save_probe(site, result)
                 return self.reply(result)
-            change(data)
-            self.reply({"ok": True})
+            self.reply(change(data) or {"ok": True})
         except Exception as e:
             self.reply({"error": str(e)[:250]}, 400)
 

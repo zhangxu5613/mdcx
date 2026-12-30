@@ -107,3 +107,113 @@ class SubtitleTest(unittest.TestCase):
             self.assertEqual(sub.search(client, "ABC-123", ["zh-CN", "en"]), ("en", SRT))
         self.assertFalse(sub.safe("https://example.org/subs/ABC123.srt", ".srt"))
         self.assertFalse(sub.safe("/subs/%2e%2e/ABC123.srt", ".srt"))
+
+
+class ManualSubtitleTest(unittest.TestCase):
+    setUp = base.TestRouting.setUp
+
+    def submit(self, path, mode="missing"):
+        return s.change({"action": "manual_subtitle", "path": str(path), "mode": mode})
+
+    def results(self, batch):
+        with s.database() as db:
+            return sub.listing(db, batch["task"], 0)
+
+    def test_file_no_scrape_or_history(self):
+        batch = self.submit(self.src, "all")
+        with patch.object(sub, "search", return_value=("zh-CN", SRT)):
+            sub.process(s)
+        self.assertEqual(self.src.with_suffix(".zh-CN.srt").read_text(), SRT)
+        self.assertEqual(self.results(batch)["files"][0]["status"], "success")
+        self.assertEqual(s.state()["counts"], {})
+        self.assertEqual(self.src.read_bytes(), b"data")
+
+    def test_folder_mode(self):
+        other = self.src.parent.parent / "TEST-456.mp4"
+        other.write_bytes(b"data")
+        other.with_suffix(".chs.ASS").write_text("original")
+        self.src.with_suffix(".txt").write_text("ignored")
+        batch = self.submit(other.parent)
+        self.assertEqual(batch["count"], 2)
+        with patch.object(sub, "search", return_value=("zh-CN", SRT)) as search:
+            sub.process(s)
+            sub.process(s)
+            self.assertEqual(search.call_count, 1)
+        self.assertEqual(self.results(batch)["batches"][0]["skipped"], 1)
+        batch = self.submit(other.parent, "all")
+        with patch.object(sub, "search", return_value=("zh-CN", SRT + "new")) as search:
+            sub.process(s)
+            sub.process(s)
+            self.assertEqual(search.call_count, 2)
+        self.assertEqual(self.src.with_suffix(".zh-CN.srt").read_text(), SRT)
+        self.assertEqual(self.src.with_suffix(".subtitlecat.zh-CN.srt").read_text(), SRT + "new")
+        self.assertEqual(other.with_suffix(".chs.ASS").read_text(), "original")
+        self.assertEqual(self.results(batch)["batches"][0]["done"], 2)
+
+    def test_duplicate_and_restart(self):
+        batch = self.submit(self.src)
+        with self.assertRaises(ValueError):
+            self.submit(self.src)
+        with s.database() as db:
+            db.execute("UPDATE sub_files SET status='running'")
+        s.initialize()
+        with patch.object(sub, "search", return_value=None):
+            sub.process(s)
+        self.assertIn("未找到", self.results(batch)["files"][0]["note"])
+        self.assertEqual(self.submit(self.src)["count"], 1)
+
+    def test_explicit_output_subtree(self):
+        self.good.parent.mkdir(parents=True)
+        self.good.write_bytes(b"other")
+        self.assertEqual(self.submit(s.MEDIA)["count"], 1)
+        self.assertEqual(self.submit(s.MEDIA / "A")["count"], 1)
+        self.assertIn("A", [r["name"] for r in s.browse("", subtitle=True)["folders"]])
+
+    def test_unsafe_and_changed(self):
+        bad = self.src.with_name("link.mp4")
+        bad.symlink_to(self.src)
+        hidden = self.src.with_name(".secret.mp4")
+        hidden.write_bytes(b"test")
+        for invalid in (bad, hidden, s.MEDIA.parent, self.src / "..", s.MEDIA / "config.json"):
+            with self.assertRaises(ValueError):
+                self.submit(invalid)
+        self.assertEqual(self.submit(self.src.parent)["count"], 1)
+        self.src.write_bytes(b"new contents")
+        with patch.object(sub, "search") as search:
+            sub.process(s)
+            search.assert_not_called()
+
+    def test_real_embedded(self):
+        import shutil
+        import subprocess
+
+        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            self.skipTest("requires ffmpeg and ffprobe")
+        track = s.MEDIA / "track.srt"
+        track.write_text(SRT)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=s=64x64:d=3",
+                "-i",
+                str(track),
+                "-c:v",
+                "mpeg4",
+                "-c:s",
+                "mov_text",
+                str(self.src),
+            ],
+            check=True,
+        )
+        self.assertTrue(sub.embedded(self.src))
+        batch = self.submit(self.src.parent)
+        with patch.object(sub, "search") as find:
+            sub.process(s)
+            find.assert_not_called()
+        self.assertIn("内嵌", self.results(batch)["files"][0]["note"])
