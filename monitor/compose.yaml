@@ -1,13 +1,16 @@
 services:
-  monitor:
+  mdcx-monitor:
+    build:
+      context: .
+      dockerfile: Dockerfile
     image: zhangxu5613/mdcx:monitor-video
     container_name: mdcx-monitor
     restart: unless-stopped
     init: true
     environment:
-      MONITOR_REVISION: ${MONITOR_REVISION:-MDCx}
+      MONITOR_REVISION: ${MONITOR_REVISION:-local}
     command: ["sh", "/app/monitor/launch.sh"]
-    user: "1000:1001"
+    user: "${MDCX_UID:-1000}:${MDCX_GID:-1001}"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -21,8 +24,19 @@ services:
       - ../media:/media
       - ../monitor-data:/state
       - /var/run-mdcx:/socket
-    healthcheck:
-      test: ["CMD","python","-c","import socket;s=socket.socket(socket.AF_UNIX);s.connect('/socket/monitor.sock');s.sendall(b'GET /health HTTP/1.0\\r\\n\\r\\n');assert b'200 OK' in s.recv(200)"]
-      interval: 20s
-      timeout: 5s
-      start_period: 10s
+
+  mdcx-port:
+    image: alpine/socat:1.8.0.1
+    container_name: mdcx-port
+    restart: unless-stopped
+    depends_on:
+      - mdcx-monitor
+    command:
+      - TCP-LISTEN:9090,fork,reuseaddr,bind=0.0.0.0
+      - UNIX-CONNECT:/socket/monitor.sock
+    ports:
+      - "9090:9090"
+    volumes:
+      - /var/run-mdcx:/socket
+    security_opt:
+      - no-new-privileges:true
