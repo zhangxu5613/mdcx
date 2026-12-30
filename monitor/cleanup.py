@@ -5,9 +5,10 @@ import time
 from pathlib import Path
 
 if __package__:
-    from . import dedup
+    from . import dedup, organize
 else:
     import dedup
+    import organize
 
 
 def initialize(db):
@@ -19,17 +20,20 @@ def initialize(db):
     """)
     if "task" not in {r[1] for r in db.execute("PRAGMA table_info(retries)")}:
         db.execute("ALTER TABLE retries ADD COLUMN task INTEGER")
+    for field, default in (("mode", "hardlink"), ("engine", "normal")):
+        if field not in {r[1] for r in db.execute("PRAGMA table_info(retries)")}:
+            db.execute(f"ALTER TABLE retries ADD COLUMN {field} TEXT DEFAULT '{default}'")
     db.execute("DROP VIEW IF EXISTS job_history")
     db.execute("""
     CREATE VIEW job_history AS
-      SELECT id,source,status,changed,result,note,task FROM jobs
-      UNION ALL SELECT job,source,'resolved',at,result,note,task FROM retries WHERE at IS NOT NULL;
+      SELECT id,source,status,changed,result,note,task,mode,engine FROM jobs
+      UNION ALL SELECT job,source,'resolved',at,result,note,task,mode,engine FROM retries WHERE at IS NOT NULL;
     """)
 
 
 def remember(db, job):
     db.execute(
-        """INSERT OR REPLACE INTO retries SELECT id,source,result,note,NULL,task
+        """INSERT OR REPLACE INTO retries SELECT id,source,result,note,NULL,task,mode,engine
                   FROM jobs WHERE id=? AND status='failed'""",
         (job,),
     )
@@ -57,9 +61,24 @@ def resolve(service, row, cfg, opts, status, result):
     match = cfg.get("_match")
     success = match["original"] if status == "duplicate" else row["id"]
     with service.database() as db:
-        target = db.execute("SELECT signature FROM jobs WHERE id=?", (success,)).fetchone()[0]
+        record = db.execute("SELECT * FROM jobs WHERE id=?", (success,)).fetchone()
+        if not record:
+            return
+        mode = record["mode"] if status == "duplicate" else cfg["_mode"]
+        target = (
+            (record["output_signature"] or record["signature"]) if status == "duplicate" else cfg["_output_signature"]
+        )
+        if mode == "inplace":
+            if good != Path(record["source"]):
+                return
+        elif not good.is_relative_to(a):
+            return
+
+        def valid_success():
+            return organize.valid(good, record["source"], mode, target)
+
         failures = db.execute(
-            """SELECT id,source,signature,result FROM jobs
+            """SELECT id,source,signature,result,mode FROM jobs
           WHERE config=? AND status='failed' AND id!=?""",
             (row["config"], row["id"]),
         ).fetchall()
@@ -89,17 +108,14 @@ def resolve(service, row, cfg, opts, status, result):
                 not path.is_relative_to(service.MEDIA) or any(path.is_relative_to(p) for p in service.exclusions(cfg))
             ):
                 continue
-            if any(path.is_relative_to(p) or good.is_relative_to(p) for p in mounts):
+            if any(path.is_relative_to(p) and p != b or good.is_relative_to(p) and p != a for p in mounts):
+                continue
+            if not valid_success() or (linked and old["mode"] != "hardlink"):
                 continue
             if (
-                not good.is_relative_to(a)
-                or good.resolve() != good
-                or not good.is_file()
-                or service.signature(good) != target
-            ):
-                return
-            if opts.get("write_nfo", True) and not any(
-                f.is_file() and not f.is_symlink() for f in good.parent.glob("*.nfo")
+                opts["scrape_mode"] != "video"
+                and opts.get("write_nfo", True)
+                and not any(f.is_file() and not f.is_symlink() for f in good.parent.glob("*.nfo"))
             ):
                 return
             if path.resolve() != path or not path.is_file() or service.signature(path) != old["signature"]:
@@ -128,10 +144,12 @@ def resolve(service, row, cfg, opts, status, result):
                 same = old["id"] == row["id"]
                 if not current or current[0] != ("running" if same else "failed"):
                     continue
-                if good.resolve() != good or stamp(good) != published:
+                if not valid_success() or stamp(good) != published:
                     return
-                if opts.get("write_nfo", True) and not any(
-                    f.is_file() and not f.is_symlink() for f in good.parent.glob("*.nfo")
+                if (
+                    opts["scrape_mode"] != "video"
+                    and opts.get("write_nfo", True)
+                    and not any(f.is_file() and not f.is_symlink() for f in good.parent.glob("*.nfo"))
                 ):
                     return
                 if path.resolve() != path or stamp(path) != before:

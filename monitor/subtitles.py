@@ -264,12 +264,15 @@ def download(service, job, cfg, opts, manual=False):
     video = Path(job["result"])
 
     def check():
+        mode = "file" if manual else job["mode"]
+        sig = job["signature"] if manual else (job["output_signature"] or job["signature"])
+        if mode == "inplace" and video != Path(job["source"]):
+            raise ValueError("视频已变动")
+        root = service.MEDIA if manual or mode == "inplace" else Path(cfg["success"])
         if (
-            not video.is_relative_to(service.MEDIA if manual else Path(cfg["success"]))
-            or video.resolve() != video
-            or not video.is_file()
-            or service.signature(video) != job["signature"]
-            or any(video.is_relative_to(m) for m in service.submounts())
+            not video.is_relative_to(root)
+            or not service.organize.valid(video, job["source"], mode, sig)
+            or any(video.is_relative_to(m) and not root.is_relative_to(m) for m in service.submounts())
         ):
             raise ValueError("视频已变动")
 

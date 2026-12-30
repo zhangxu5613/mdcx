@@ -7,6 +7,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+if __package__:
+    from . import organize
+else:
+    import organize
+
 
 def initialize(db):
     db.executescript("""
@@ -121,9 +126,9 @@ def find(database, signature, row, root, opts):
 
     def cached(job, kind):
         p = Path(job["result"] if job != row else job["source"])
-        sig = job["signature"]
+        sig = (job["output_signature"] or job["signature"]) if job != row else row["signature"]
         stamp = str(p.stat().st_ctime_ns)
-        if p.resolve() != p or signature(p) != sig:
+        if not organize.valid(p, job["source"], job["mode"] if job != row else "hardlink", sig):
             raise ValueError("文件已变化")
         with database() as db:
             hit = db.execute(
@@ -140,12 +145,11 @@ def find(database, signature, row, root, opts):
 
     def valid(p, old):
         return (
-            p.is_relative_to(root)
-            and p.resolve() == p
-            and p.is_file()
-            and signature(p) == old["signature"]
+            (p.is_relative_to(root) or (old["mode"] == "inplace" and p == Path(old["source"])))
+            and organize.valid(p, old["source"], old["mode"], old["output_signature"] or old["signature"])
             and (
-                not opts.get("write_nfo", True)
+                opts.get("video_only")
+                or not opts.get("write_nfo", True)
                 or any(f.is_file() and not f.is_symlink() for f in p.parent.glob("*.nfo"))
             )
         )
@@ -159,7 +163,7 @@ def find(database, signature, row, root, opts):
                 return tuple(pool.map(lambda j: cached(j, kind), (row, old)))
 
             try:
-                if not valid(dest, old):
+                if old["id"] == row["id"] or not valid(dest, old):
                     continue
                 method = None
                 if opts["dedup_inode"] and dest.samefile(src):

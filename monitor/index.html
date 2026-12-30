@@ -1804,6 +1804,15 @@
         logs: "运行日志",
         settings: "设置",
       };
+      const modeNames = {
+        hardlink: "硬链接",
+        symlink: "软链接",
+        move: "移动",
+        copy: "复制",
+        inplace: "原地整理",
+        keep: "保留原位",
+      };
+      const engineNames = { normal: "正常模式", read: "读取模式", video: "视频模式", update: "更新模式" };
       const labels = {
         success: "成功",
         resolved: "已解决",
@@ -2148,7 +2157,7 @@
               (ngShow("source")
                 ? '<span><span class="ng-src">' + (j.task ? "手动" : "监控") + "</span></span>"
                 : "") +
-              (ngShow("mode") ? "<span>硬链接</span>" : "") +
+              (ngShow("mode") ? "<span>" + (["queued","waiting","running","duplicate"].includes(j.status)?"—":modeNames[j.mode]||"—")+"</span>" : "") +
               (ngShow("changed")
                 ? '<span class="ng-sub" style="margin:0">' + dt(j.changed) + "</span>"
                 : "") +
@@ -2651,7 +2660,7 @@
                   '<div class="item">' +
                   icon("files") +
                   "<div>" +
-                  ["监控目录", "A · 成功硬链接与附属文件", "B · 失败硬链接"][
+                  ["监控目录", "A · 成功输出目录", "B · 失败归档目录"][
                     i
                   ] +
                   "<small>" +
@@ -2691,15 +2700,16 @@
       const sections = {
         dedup: [
           "文件去重",
-          "保留所有原视频。改名后若只有失败记录，仍按新文件名刮削。设置对后续任务生效。",
+          "去重跳过时保留原视频。改名后若只有失败记录，仍按新文件名刮削。设置对后续任务生效。",
         ],
         common: [
           "通用设置",
-          "管理硬链接输出和文件过滤。源视频始终保留，所有路径均为容器路径。",
+          "配置输出目录、文件过滤和无视频目录清理。所有路径均为容器路径。",
         ],
+        mode:["刮削模式","分别选择获取元数据的方式和视频去向。设置对之后开始的任务生效。"],
         "watch-dir": [
           "监控目录",
-          "Docker 只挂载一次共同父目录到 /media。请勿将源目录、A、B 分开挂载。",
+          "硬链接要求源和目标位于同一挂载，建议整体挂载到 /media。跨盘可选择复制或移动。",
         ],
         subtitles: [
           "字幕下载",
@@ -2711,7 +2721,7 @@
         ],
         naming: [
           "文件命名",
-          "使用元数据为 A 目录中的硬链接命名。失败归档保留原名。",
+          "命名模板适用于成功输出，原地整理和失败归档保留原名。",
         ],
         watermark: ["封面水印", "选择需要添加标识的图片和角标位置。"],
         providers: [
@@ -3106,7 +3116,7 @@
           Object.keys(sections).map((t) => [t, ""]),
         );
         for (const [k, label, hint] of [
-          ["success", "成功目录 A", "硬链接、NFO 和下载的图片存放在这里。"],
+          ["success", "成功目录 A", "原地整理时，附属文件写入视频原目录，不使用 A。"],
           [
             "failure",
             "失败目录 B",
@@ -3279,6 +3289,8 @@
           }
           pane[tab] += line(id, label, hint, ctrl, cls);
         }
+        pane.common = '<div class="row"><strong>刮削与整理</strong><button type="button" id="editModes">刮削模式 →</button></div><p class="hint" id="modeSummary"></p>'+pane.common;
+        pane.mode='<div class="note" id="modeExplanation"></div>'+pane.mode;
         pane.subtitles += '<p class="hint">字幕服务由所选站点提供。<a href="https://secure.assrt.net/api/doc" target="_blank" rel="noopener noreferrer">ASSRT 字幕服务与 Token 说明 ↗</a> · <a href="https://www.opensubtitles.com/consumers" target="_blank" rel="noopener noreferrer">OpenSubtitles API Key ↗</a></p>';
         pane.naming +=
           '<p class="hint">可用变量　' +
@@ -3374,6 +3386,30 @@
             .forEach((g) => (g.hidden = g.id !== "panel-" + tab));
         }
         show(currentTab);
+        $("editModes").onclick = () => document.querySelector('[data-tab="mode"]').click();
+        function syncModes() {
+          const success = $("opt-organize_mode").value;
+          const failure = $("opt-send_failed").checked ? $("opt-failure_mode").value : "keep";
+          const engine = $("opt-scrape_mode").value;
+          const moving = success === "move" || failure === "move";
+          $("modeSummary").textContent =
+            engineNames[engine] + " · 成功 " + modeNames[success] + " · 失败 " + modeNames[failure];
+          $("modeExplanation").textContent = moving
+            ? "移动完成并校验后会移除原路径，可能影响做种。"
+            : "源视频保留在原位置。" +
+              (success === "symlink" || failure === "symlink" ? "软链接使用相对路径，请保留原目录结构。" : "");
+          for (const [k, on] of Object.entries({
+            failure_mode: failure !== "keep",
+            move_prune: moving,
+            read_fallback: engine === "read",
+            replace_metadata: success === "inplace" && engine !== "video",
+            no_video_age: $("opt-no_video_cleanup").value !== "off",
+          })) {
+            $("opt-" + k).disabled = !on;
+          }
+        }
+        form.addEventListener("change", syncModes);
+        syncModes();
         const rail = document.querySelector(".sections");
         const selected = rail.querySelector(".picked");
         if (rail.scrollWidth > rail.clientWidth)
@@ -3591,6 +3627,21 @@
             if (JSON.stringify(v) !== JSON.stringify(o.values[k]))
               options[k] = v;
           }
+          const risks = [];
+          if (
+            options.organize_mode === "move" ||
+            ($("opt-send_failed").checked &&
+              (options.failure_mode === "move" ||
+                (options.send_failed && $("opt-failure_mode").value === "move")))
+          )
+            risks.push("移动成功后将移除源视频路径。");
+          if (
+            (options.no_video_cleanup && options.no_video_cleanup !== "off") ||
+            (options.no_video_age !== undefined && $("opt-no_video_cleanup").value !== "off")
+          )
+            risks.push("扫描会自动移除符合条件的目录，请确认监控范围和静置时间。");
+          if (options.replace_metadata) risks.push("原地整理可能替换已有的同名 NFO 和图片。");
+          if (risks.length && !confirm(risks.join("\n") + "\n确认保存设置？")) return;
           $("saveSettings").disabled = true;
           try {
             await request("action", {
@@ -3807,6 +3858,8 @@
             ["状态", labels[j.status] || j.status],
             ["任务 ID", j.task ? "#" + j.task : "自动扫描"],
             ["记录 ID", "#" + j.id],
+            ["刮削模式",engineNames[j.engine]||"—"],
+            ["整理方式",["queued","running","waiting","duplicate"].includes(j.status)?"—":modeNames[j.mode]||"—"],
             ["源文件", esc(j.source)],
             ["输出路径", esc(j.result || "—")],
             ["结果说明", esc(j.note || "—")],

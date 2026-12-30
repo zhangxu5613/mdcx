@@ -7,9 +7,13 @@ if __package__:
 else:
     import options as opt
 if __package__:
-    from . import features, dedup, cleanup, subtitles
+    from . import cleanup, dedup, features, organize, subtitles
 else:
-    import features, dedup, cleanup, subtitles
+    import cleanup
+    import dedup
+    import features
+    import organize
+    import subtitles
 import contextlib
 import hmac
 import http.server
@@ -89,6 +93,10 @@ def initialize():
         if "task" not in {r[1] for r in db.execute("PRAGMA table_info(jobs)")}:
             db.execute("ALTER TABLE jobs ADD COLUMN task INTEGER")
         db.execute("CREATE INDEX IF NOT EXISTS by_task ON jobs(task)")
+        columns = {r[1] for r in db.execute("PRAGMA table_info(jobs)")}
+        for field, default in (("mode", "hardlink"), ("output_signature", ""), ("engine", "normal")):
+            if field not in columns:
+                db.execute(f"ALTER TABLE jobs ADD COLUMN {field} TEXT DEFAULT '{default}'")
         dedup.initialize(db)
         cleanup.initialize(db)
         subtitles.initialize(db)
@@ -191,7 +199,8 @@ def exclusions(cfg):
     return {Path(cfg["success"]), Path(cfg["failure"]), MEDIA / ".mdcx-tmp", MEDIA / ".mdcx-duplicates"}
 
 
-def paths(cfg):
+def paths(cfg, options=None):
+    opts = {**opt.CUSTOM, **(options or cfg.get("options", {}))}
     roots = []
     for key in ("source", "success", "failure"):
         p = Path(cfg[key])
@@ -208,15 +217,23 @@ def paths(cfg):
         roots.append(p)
     if not roots[0].is_dir():
         raise ValueError("监控目录不存在，请先在服务器创建")
-    for mount in submounts():
-        if any(p.is_relative_to(mount) for p in [*roots, MEDIA / ".mdcx-tmp"]) or any(
-            mount.is_relative_to(p) for p in [*roots[1:], MEDIA / ".mdcx-tmp"]
-        ):
-            raise ValueError("检测到独立挂载 " + str(mount) + "，硬链接需要只挂载一次共同父目录 /media")
-    for p in roots[1:]:
+    mounts = submounts()
+
+    def volume(path):
+        return max((m for m in mounts if path.is_relative_to(m)), key=lambda m: len(m.parts), default=MEDIA)
+
+    for p, mode in zip(
+        roots[1:], (opts["organize_mode"], opts["failure_mode"] if opts["send_failed"] else "inplace"), strict=True
+    ):
+        if mode == "inplace":
+            continue
+        if any(m != p and m.is_relative_to(p) for m in mounts):
+            raise ValueError("目标目录内存在独立挂载")
+        if mode == "hardlink" and volume(p) != volume(roots[0]):
+            raise ValueError("检测到独立挂载，硬链接需要只挂载一次共同父目录 /media")
         p.mkdir(parents=True, exist_ok=True)
-        if p.stat().st_dev != roots[0].stat().st_dev or p.stat().st_dev != MEDIA.stat().st_dev:
-            raise ValueError("硬链接要求三个目录在同一文件系统")
+        if mode == "hardlink" and p.stat().st_dev != roots[0].stat().st_dev:
+            raise ValueError("硬链接要求源和目标目录在同一文件系统")
     return roots
 
 
@@ -234,8 +251,7 @@ def desktop_profile():
 
 
 def signature(p):
-    s = p.stat()
-    return f"{s.st_dev}:{s.st_ino}:{s.st_size}:{s.st_mtime_ns}"
+    return organize.signature(p)
 
 
 def key(cfg):
@@ -243,10 +259,10 @@ def key(cfg):
 
 
 def directories(cfg, options):
-    roots = paths(cfg)
+    roots = paths(cfg, options)
     inputs = [roots[0]]
     for name in options.get("extra_sources", []):
-        src = paths({**cfg, "source": name})[0]
+        src = paths({**cfg, "source": name}, options)[0]
         if any(src.is_relative_to(p) or p.is_relative_to(src) or src.name == p.name for p in inputs):
             raise ValueError("监控目录不能重名或嵌套")
         inputs.append(src)
@@ -276,10 +292,12 @@ def scan(manual=False):
 
         mounts = submounts()
         skip = exclusions(cfg) | mounts
-        for folder, dirs, files in (
-            item for root in directories(cfg, options) for item in os.walk(root, onerror=onerror)
-        ):
+        roots = directories(cfg, options)
+        visited = {root: [] for root in roots}
+        for root, (folder, dirs, files) in ((r, item) for r in roots for item in os.walk(r, onerror=onerror)):
             parent = Path(folder)
+            if options["no_video_cleanup"] != "off":
+                visited[root].append(parent)
             dirs[:] = [
                 d
                 for d in dirs
@@ -287,7 +305,7 @@ def scan(manual=False):
                 and parent / d not in skip
                 and d not in options["blocked_dirs"]
                 and not d.startswith(".")
-                and not d.endswith((".part", ".tmp", ".downloading"))
+                and not d.lower().endswith(organize.PARTIAL_SUFFIXES)
             ]
             for name in files:
                 p = parent / name
@@ -307,9 +325,18 @@ def scan(manual=False):
                 except FileNotFoundError:
                     continue
                 found.add((str(p), sig))
+        for root in roots:
+            organize.clean_dirs(
+                visited[root],
+                root,
+                skip | {r for r in roots if r != root},
+                options,
+                extensions,
+                now,
+                lambda msg: log(db, msg),
+            )
         known = {
-            (r["source"], r["signature"])
-            for r in db.execute("SELECT source,signature FROM jobs WHERE config=?", (k,))
+            (r["source"], r["signature"]) for r in db.execute("SELECT source,signature FROM jobs WHERE config=?", (k,))
         }
         new_items = sorted(item for item in found if item not in known)
         if new_items:
@@ -393,11 +420,14 @@ def scrape(p, options=None, job=None):
 def place(row, cfg, runner=scrape):
     src = Path(row["source"])
     root, a, b = paths(cfg)
-    if any(src.is_relative_to(p) for p in exclusions(cfg) | submounts()):
+    if any(src.is_relative_to(p) for p in exclusions(cfg)):
         raise ValueError("输出、临时目录及独立挂载内的文件不能作为源视频")
     if not src.is_relative_to(root):
         root = next(p for p in directories(cfg, cfg["options"]) if src.is_relative_to(p))
         a, b = a / root.name, b / root.name
+
+    if any(src.is_relative_to(p) and not root.is_relative_to(p) for p in submounts()):
+        raise ValueError("不可扫描未配置的独立挂载")
 
     def check():
         if not src.is_relative_to(root) or src.resolve() != src or signature(src) != row["signature"]:
@@ -414,18 +444,28 @@ def place(row, cfg, runner=scrape):
         return d / src.name
 
     options = {**opt.CUSTOM, **cfg.get("options", {})}
+    mode = options["organize_mode"]
+    engine = options["scrape_mode"]
+    if mode not in organize.MODES or engine not in organize.ENGINES:
+        raise ValueError("无效的整理或刮削模式")
+    options["video_only"] = engine == "video"
+    if options["video_only"]:
+        options.update(strict_images=False, strict_metadata=False, local_cover=False, write_nfo=True)
     good, bad = destination(a), destination(b)
+    cfg["_mode"] = mode
 
     def same(p):
         return not p.is_symlink() and p.is_file() and p.samefile(src)
 
     if (
-        options["folder_template"] == options["output_template"] == "{source}"
+        mode == "hardlink"
+        and engine == "normal"
+        and options["folder_template"] == options["output_template"] == "{source}"
         and same(good)
         and any(good.parent.glob("*.nfo"))
     ):
         return "success", str(good), "目标已存在，已核对硬链接"
-    if options["dedup_enabled"]:
+    if options["dedup_enabled"] and engine not in ("update", "read"):
         match = dedup.find(database, signature, row, Path(cfg["success"]), options)
         check()
         if match:
@@ -437,17 +477,31 @@ def place(row, cfg, runner=scrape):
                 with database() as db:
                     log_job(db, row["id"], f"去重命中 · {match['method']} · 与成功记录 #{match['original']} 内容一致")
                 return "duplicate", match["result"], f"与成功记录 #{match['original']} 内容一致，已跳过刮削"
-    staging = MEDIA / ".mdcx-tmp"
+    staging = src.parent if mode == "inplace" else a / ".mdcx-tmp"
     if staging.resolve() != staging:
         raise ValueError("临时目录不可为软链接")
-    staging.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=staging) as work:
+    staging.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=staging, prefix=".mdcx-work-") as work:
         staged = Path(work) / src.name
-        os.link(src, staged, follow_symlinks=False)
+        try:
+            os.link(src, staged, follow_symlinks=False)
+        except OSError:
+            if mode == "hardlink":
+                raise
+            try:
+                staged.symlink_to(src)
+            except OSError:
+                if mode not in ("copy", "move", "inplace"):
+                    raise
+                organize.checked_copy(src, staged)
+                options["_staged_copy"] = signature(staged)
         options["_input"] = str(src)
         with database() as db:
-            log_job(db, row["id"], "已创建临时硬链接，启动 MDCx 刮削引擎")
-        ok, note = runner(staged, options, row["id"]) if runner is scrape else runner(staged)
+            log_job(db, row["id"], f"准备刮削 · {organize.ENGINES[engine]} · {organize.MODES[mode]}")
+        if engine == "read":
+            ok, note = organize.read_local(src, Path(work))
+        if engine != "read" or (not ok and options["read_fallback"]):
+            ok, note = runner(staged, options, row["id"]) if runner is scrape else runner(staged)
         check()
         if ok:
             issue = features.verify(src, Path(work), options)
@@ -457,8 +511,15 @@ def place(row, cfg, runner=scrape):
         if ok:
             if options.get("write_nfo", True) and not any(Path(work).glob("*.nfo")):
                 raise ValueError("刮削缺少 NFO")
-            if not same(staged):
-                raise ValueError("临时硬链接异常")
+            if not staged.samefile(src) and options.get("_staged_copy") != signature(staged):
+                raise ValueError("临时视频校验失败")
+            if mode == "inplace":
+                if not options["video_only"]:
+                    with lock:
+                        check()
+                        organize.sidecars(Path(work), src, options["replace_metadata"])
+                return "success", str(src), note + " · 原地整理"
+
             values = {"source": src.stem}
             if any("{" in options[k].replace("{source}", "") for k in ("folder_template", "output_template")):
                 meta = ET.parse(next(Path(work).glob("*.nfo"))).getroot()
@@ -473,7 +534,19 @@ def place(row, cfg, runner=scrape):
             folder = opt.render_name(options["folder_template"], values, True)
             stem = str(opt.render_name(options["output_template"], values))
             dest = a / relative.parent / folder / (stem + src.suffix)
-            if dest.resolve() != dest or not dest.is_relative_to(a):
+            if dest.parent.resolve() != dest.parent or not dest.is_relative_to(a):
+                raise ValueError("目标目录存在软链接或路径异常")
+            if (
+                engine == "update"
+                and row["result"] == str(dest)
+                and row["mode"] == mode
+                and organize.valid(dest, src, mode, row["output_signature"] or row["signature"])
+            ):
+                with lock:
+                    check()
+                    organize.sidecars(Path(work), dest, True, staged.name)
+                return "success", str(dest), note + " · 已更新原有输出的元数据"
+            if dest.resolve() != dest and options["conflict"] != "number":
                 raise ValueError("目标路径异常")
             if options["conflict"] == "number" and dest.parent.exists():
                 for i in range(1, 10000):
@@ -488,6 +561,17 @@ def place(row, cfg, runner=scrape):
                         if renamed.exists():
                             raise ValueError("附属文件重名")
                         f.rename(renamed)
+            staged = Path(work) / dest.name
+            if not staged.samefile(src) and options.get("_staged_copy") != signature(staged):
+                raise ValueError("临时视频异常")
+            if options["video_only"]:
+                for file in Path(work).iterdir():
+                    if file != staged and file.is_file():
+                        file.unlink()
+            if (mode in ("symlink", "copy") and not options.get("_staged_copy")) or staged.is_symlink():
+                staged.unlink()
+                organize.materialize(src, staged, dest, mode)
+            output_sig = signature(src if mode == "symlink" else staged)
             if options["keep_subs"]:
                 for sub in src.parent.iterdir():
                     if (
@@ -498,9 +582,8 @@ def place(row, cfg, runner=scrape):
                     ):
                         new = Path(work) / (stem + sub.name[len(src.stem) :])
                         if not new.exists():
-                            os.link(sub, new, follow_symlinks=False)
-            if not same(Path(work) / dest.name):
-                raise ValueError("输出文件校验失败")
+                            organize.materialize(sub, new, dest.parent / new.name, "copy" if mode == "move" else mode)
+            check()
             dest.parent.parent.mkdir(parents=True, exist_ok=True)
             old = None
             if options["wash_mode"] != "off":
@@ -513,15 +596,20 @@ def place(row, cfg, runner=scrape):
                 note += " · " + msg if msg else ""
                 if old is False:
                     return "success", "", note
-            note += features.publish(Path(work), dest, old, a, options)
+            with lock:
+                check()
+                note += features.publish(Path(work), dest, old, a, options)
+                if not organize.valid(dest, src, mode, output_sig):
+                    raise ValueError("发布校验失败，原文件已保留")
+                if mode == "move":
+                    organize.finish_move(src, dest, row["signature"], output_sig, root, options["move_prune"])
         else:
+            cfg["_mode"] = options["failure_mode"] if options["send_failed"] else "keep"
             if not options["send_failed"]:
                 return "failed", "", note
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if not same(dest):
-                os.link(src, dest, follow_symlinks=False)
-            elif row["result"] != str(dest):
-                raise FileExistsError("失败路径已存在，未接管原有链接")
+            with lock:
+                check()
+                organize.failure(src, dest, cfg["_mode"], row, root, options["move_prune"])
         return ("success" if ok else "failed"), str(dest), note
 
 
@@ -529,9 +617,7 @@ def process_one(runner=scrape):
     global manual_burst
     with lock, database() as db:
         cfg = config(db)
-        cfg["options"] = {
-            k: v for k, v in overrides(db).items() if not k.startswith(("assrt_", "opensubtitles_"))
-        }
+        cfg["options"] = {k: v for k, v in overrides(db).items() if not k.startswith(("assrt_", "opensubtitles_"))}
         raw = json.loads(profile().read_text())
         cfg["options"].setdefault("tpdb_hash", "theporndb_no_hash" not in raw.get("switch_on", []))
         for field in ("download_files", "pic_simple_name"):
@@ -552,9 +638,7 @@ def process_one(runner=scrape):
                 if row:
                     manual_burst -= 1
                     if row["status"] == "waiting":
-                        db.execute(
-                            "UPDATE jobs SET status='queued',changed=? WHERE id=?", (time.time(), row["id"])
-                        )
+                        db.execute("UPDATE jobs SET status='queued',changed=? WHERE id=?", (time.time(), row["id"]))
         else:
             row = db.execute(
                 "SELECT * FROM jobs WHERE status='queued' AND config=? ORDER BY id LIMIT 1",
@@ -576,18 +660,37 @@ def process_one(runner=scrape):
     except Exception as e:
         status, result, note = "error", row["result"], str(e)[:350]
     settings = {**opt.CUSTOM, **cfg["options"]}
+    output_signature = row["output_signature"]
     try:
+        output_signature = (
+            signature(Path(result)) if result and status in ("success", "failed") else row["output_signature"]
+        )
+        cfg["_output_signature"] = output_signature
         cleanup.resolve(sys.modules[__name__], row, cfg, settings, status, result)
     except Exception as exc:
         note += f" · 失败链接清理异常 {exc}"
     with database() as db:
         db.execute(
-            "UPDATE jobs SET status=?,result=?,note=?,changed=? WHERE id=?",
-            (status, result, note, time.time(), row["id"]),
+            "UPDATE jobs SET status=?,result=?,note=?,changed=?,mode=?,output_signature=?,engine=? WHERE id=?",
+            (
+                status,
+                result,
+                note,
+                time.time(),
+                cfg.get("_mode", "hardlink") if status != "error" else row["mode"],
+                output_signature,
+                settings["scrape_mode"],
+                row["id"],
+            ),
         )
         log_job(db, row["id"], f"刮削结束 · 状态 {status} · 输出 {result or '无'} · {note}")
         dedup.finish(db, row, status, result, cfg.get("_match"))
-        if settings["subtitle_auto"] and status == "success" and result:
+        if (
+            settings["subtitle_auto"]
+            and settings["scrape_mode"] not in ("video", "read")
+            and status == "success"
+            and result
+        ):
             subtitles.queue(db, row["id"])
         log(db, row["source"] + " · " + note + " " + result)
     if settings["telegram_enabled"] or settings["webhook_enabled"]:
@@ -745,6 +848,17 @@ def change(data):
             ids = [int(i) for i in data["ids"]] if "ids" in data else [int(data["id"])]
             count, retried = 0, []
             for job in ids:
+                moved = db.execute(
+                    "SELECT * FROM jobs WHERE id=? AND status='failed' AND mode='move' AND config=?", (job, key(cfg))
+                ).fetchone()
+                if moved:
+                    origin = Path(moved["source"])
+                    if not any(origin.is_relative_to(r) for r in directories(cfg, overrides(db))) or any(
+                        origin.is_relative_to(p) for p in exclusions(cfg)
+                    ):
+                        raise ValueError("原路径不在当前监控范围内")
+                    sig = organize.restore(moved, cfg)
+                    db.execute("UPDATE jobs SET signature=?,result='',output_signature='' WHERE id=?", (sig, job))
                 cleanup.remember(db, job)
                 n = db.execute(
                     "UPDATE jobs SET status='waiting',changed=? WHERE id=? AND status IN ('failed','error') AND config=?",
@@ -764,9 +878,9 @@ def change(data):
 
 
 def media_extensions(options):
-    return {
-        ext.lower() for ext in options.get("media_type", json.loads(profile().read_text())["media_type"])
-    } - {".strm"}
+    return {ext.lower() for ext in options.get("media_type", json.loads(profile().read_text())["media_type"])} - {
+        ".strm"
+    }
 
 
 def browse(rel="", subtitle=False):
@@ -794,7 +908,7 @@ def browse(rel="", subtitle=False):
             folders.append(dict(name=entry.name, path=str(entry.relative_to(MEDIA))))
         elif entry.is_file() and entry.suffix.lower() in extensions:
             files.append(dict(name=entry.name, path=str(entry.relative_to(MEDIA)), size=entry.stat().st_size))
-    return dict(path="" if current==MEDIA else str(current.relative_to(MEDIA)), folders=folders, files=files)
+    return dict(path="" if current == MEDIA else str(current.relative_to(MEDIA)), folders=folders, files=files)
 
 
 def create_task(data):
@@ -814,7 +928,9 @@ def create_task(data):
     with lock, database() as db:
         cfg = config(db)
         options = {**opt.CUSTOM, **overrides(db)}
-        if target in exclusions(cfg) or any(target.is_relative_to(s) for s in submounts()):
+        if any(target.is_relative_to(s) for s in exclusions(cfg)) or any(
+            target.is_relative_to(s) and not Path(cfg["source"]).is_relative_to(s) for s in submounts()
+        ):
             raise ValueError("输出目录、临时目录及独立挂载内不可创建任务")
         roots = directories(cfg, options)
         if not any(target.is_relative_to(r) for r in roots):
@@ -826,8 +942,13 @@ def create_task(data):
         candidates = []
         if target.is_dir():
             skip = exclusions(cfg) | submounts()
+            active_root = next(r for r in roots if target.is_relative_to(r))
+            if set(target.relative_to(active_root).parts).intersection(options["blocked_dirs"]):
+                raise ValueError("目标目录已排除")
+            visited = []
             for folder, dirs, files in os.walk(target, onerror=lambda e: (_ for _ in ()).throw(e)):
                 parent = Path(folder)
+                visited.append(parent)
                 dirs[:] = [
                     d
                     for d in dirs
@@ -835,7 +956,7 @@ def create_task(data):
                     and parent / d not in skip
                     and d not in options["blocked_dirs"]
                     and not d.startswith(".")
-                    and not d.endswith((".part", ".tmp", ".downloading"))
+                    and not d.lower().endswith(organize.PARTIAL_SUFFIXES)
                 ]
                 for name in files:
                     p = parent / name
@@ -854,6 +975,7 @@ def create_task(data):
                         candidates.append((p, signature(p)))
                     except FileNotFoundError:
                         continue
+            organize.clean_dirs(visited, active_root, skip, options, extensions, now, lambda msg: log(db, msg))
             kind = "folder"
         elif target.is_file():
             if target.suffix.lower() not in extensions or target.stat().st_size < minimum:
@@ -869,9 +991,13 @@ def create_task(data):
             old = db.execute(
                 "SELECT id,status FROM jobs WHERE source=? AND signature=? AND config=?", (str(p), sig, k)
             ).fetchone()
+            if old and old["status"] == "running":
+                continue
             if old:
+                if old["status"] == "failed":
+                    cleanup.remember(db, old["id"])
                 db.execute(
-                    "UPDATE jobs SET task=?,status='queued',changed=?,result='',note='' WHERE id=?",
+                    "UPDATE jobs SET task=?,status='queued',changed=?,result=CASE WHEN status IN ('success','failed') THEN result ELSE '' END,note='' WHERE id=?",
                     (task_id, now, old["id"]),
                 )
                 job_id = old["id"]
@@ -881,7 +1007,10 @@ def create_task(data):
                     (str(p), sig, k, now, task_id),
                 ).lastrowid
             log_job(db, job_id, f"手动任务 #{task_id} · {'重新入队' if old else '已入队'}")
-        log(db, f"创建任务 #{task_id} · {'文件夹' if kind == 'folder' else '单文件'} · {target} · {len(candidates)} 个文件")
+        log(
+            db,
+            f"创建任务 #{task_id} · {'文件夹' if kind == 'folder' else '单文件'} · {target} · {len(candidates)} 个文件",
+        )
     wake.set()
     return task_id
 
@@ -906,8 +1035,9 @@ def delete_records(ids):
                 db.execute(f"DELETE FROM retries WHERE job IN ({marks})", resolved)
         log(
             db,
-            "删除记录 #" + ", #".join(str(i) for i in ids[:20]) +
-            (" ... 共 " + str(len(ids)) + " 条" if len(ids) > 20 else ""),
+            "删除记录 #"
+            + ", #".join(str(i) for i in ids[:20])
+            + (" ... 共 " + str(len(ids)) + " 条" if len(ids) > 20 else ""),
         )
 
 
@@ -1013,7 +1143,7 @@ def history_where(db, status="", task="", q="", no_subtitle=False, no_result=Fal
     show = overrides(db).get("show_resolved", True)
     statuses = set()
     raw = {"success", "resolved", "failed", "error", "running", "queued", "waiting", "duplicate"}
-    for key in ([s.strip() for s in status.split(",")] if status else []):
+    for key in [s.strip() for s in status.split(",")] if status else []:
         if key in STATUS_FILTERS:
             statuses.update(STATUS_FILTERS[key])
         elif key in raw:
@@ -1046,7 +1176,10 @@ def history_where(db, status="", task="", q="", no_subtitle=False, no_result=Fal
 def ids(status="", task="", q="", no_subtitle=False, no_result=False, manual=False):
     with database() as db:
         where, params, _ = history_where(db, status, task, q, no_subtitle, no_result, manual)
-        return [r[0] for r in db.execute("SELECT id FROM job_history WHERE " + where + " ORDER BY changed DESC,id DESC", params)]
+        return [
+            r[0]
+            for r in db.execute("SELECT id FROM job_history WHERE " + where + " ORDER BY changed DESC,id DESC", params)
+        ]
 
 
 def state(offset=0, duplicates=False, status="", task="", q="", no_subtitle=False, no_result=False, manual=False):
@@ -1064,9 +1197,7 @@ def state(offset=0, duplicates=False, status="", task="", q="", no_subtitle=Fals
         if jobs:
             marks = ",".join("?" * len(jobs))
             for r in db.execute(
-                "SELECT job,max(at)-min(at) FROM job_logs WHERE job IN ("
-                + marks
-                + ") GROUP BY job",
+                "SELECT job,max(at)-min(at) FROM job_logs WHERE job IN (" + marks + ") GROUP BY job",
                 [j["id"] for j in jobs],
             ):
                 elapsed[r[0]] = max(0.0, r[1] or 0.0)

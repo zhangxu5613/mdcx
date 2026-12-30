@@ -39,6 +39,7 @@ with TemporaryDirectory() as d:
         profile,
         tmp,
         {
+            "scrape_mode": sys.argv[2] if len(sys.argv) > 2 else "normal",
             "field_configs.title.site_prority": ["javbus", "javdb"],
             "site_configs.javdb.custom_url": "https://example.org",
             "website_youma": ["javbus", "javdb"],

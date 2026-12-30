@@ -28,7 +28,8 @@ def run(video, profile, scratch, overrides=None, trace=None):
     cfg = merge(json.loads(profile.read_text()), overrides or {})
     cfg.update(
         media_path=str(video.parent),
-        main_mode=1,
+        main_mode={"normal": 1, "video": 2, "update": 3, "read": 1}[opts["scrape_mode"]],
+        update_mode="c",
         thread_number=1,
         success_file_move=False,
         failed_file_move=False,
@@ -43,6 +44,8 @@ def run(video, profile, scratch, overrides=None, trace=None):
         no_escape=[],
         file_size=0,
     )
+    if opts["organize_mode"] == "inplace":
+        cfg["pic_simple_name"] = False
     if "tpdb_hash" in (overrides or {}):
         cfg["switch_on"] = [x for x in cfg["switch_on"] if x != "theporndb_no_hash"]
         if not opts["tpdb_hash"]:
@@ -121,7 +124,28 @@ def run(video, profile, scratch, overrides=None, trace=None):
     engine = Scraper(SelectedProviders(manager.config, manager.computed.async_client))
     try:
         executor.run(engine.run(FileMode.Default, [video]))
-        if Flags.succ_count == 1 and not Flags.fail_count and opts["enrich_actors"]:
+        if Flags.succ_count == 1 and not Flags.fail_count and opts["scrape_mode"] == "video":
+            # Only the staging area uses this NFO, for the monitor naming templates.
+            import xml.etree.ElementTree as ET
+
+            root = ET.Element("movie")
+            record = next(iter(Flags.json_data_dic.values()), None)
+            if record:
+                for tag, field in (
+                    ("num", "number"),
+                    ("title", "title"),
+                    ("year", "year"),
+                    ("studio", "studio"),
+                    ("director", "director"),
+                    ("set", "series"),
+                ):
+                    ET.SubElement(root, tag).text = str(getattr(record.data, field, "") or "")
+                actor = getattr(record.data, "actor", "")
+                ET.SubElement(ET.SubElement(root, "actor"), "name").text = str(
+                    actor[0] if isinstance(actor, list) and actor else actor or ""
+                )
+            ET.ElementTree(root).write(video.with_suffix(".nfo"), encoding="utf-8")
+        elif Flags.succ_count == 1 and not Flags.fail_count and opts["enrich_actors"]:
             from people import enrich
 
             try:

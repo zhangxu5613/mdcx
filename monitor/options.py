@@ -6,13 +6,23 @@ from string import Formatter
 from urllib.parse import urlsplit
 
 if __package__:
+    from .organize import ENGINES, MODES
     from .subtitle_sources import DEFAULT_SOURCES, SOURCES
     from .subtitles import LANG
 else:
+    from organize import ENGINES, MODES
     from subtitle_sources import DEFAULT_SOURCES, SOURCES
     from subtitles import LANG
 
 CUSTOM = dict(
+    organize_mode="hardlink",
+    failure_mode="hardlink",
+    scrape_mode="normal",
+    read_fallback=False,
+    move_prune=False,
+    replace_metadata=False,
+    no_video_cleanup="off",
+    no_video_age=60,
     subtitle_auto=False,
     subtitle_sources=DEFAULT_SOURCES,
     assrt_token="",
@@ -45,6 +55,55 @@ def labels(names, values):
     return dict(zip(names.split(), values.split(), strict=True))
 
 
+field(
+    "mode",
+    "scrape_mode",
+    "刮削模式",
+    "select",
+    ENGINES,
+    "正常模式联网刮削；视频模式仅查询命名信息；更新模式重新获取并更新同一视频的元数据；读取模式使用本地 NFO 和图片。",
+)
+field(
+    "mode",
+    "organize_mode",
+    "成功后的整理方式",
+    "select",
+    MODES,
+    "硬链接需同一挂载。软链接依赖原路径。复制占用额外空间。移动会移除源路径。原地整理保留原名，附属文件写在视频旁。",
+)
+field("mode", "send_failed", "失败时归档至 B 目录", help="关闭后失败视频保留在原位置。")
+field(
+    "mode",
+    "failure_mode",
+    "失败后的整理方式",
+    "select",
+    {k: v for k, v in MODES.items() if k != "inplace"},
+    "独立于成功设置。移动后重试会先把视频恢复到原路径。",
+)
+field("mode", "move_prune", "移动后清理空源目录", help="仅移除已空的父目录，保留监控根目录。")
+field("mode", "read_fallback", "读取模式缺少 NFO 时联网刮削")
+field(
+    "mode",
+    "replace_metadata",
+    "原地整理时更新已有 NFO 和图片",
+    help="默认仅补缺，开启后替换同名元数据，不覆盖视频和字幕。",
+)
+field(
+    "common",
+    "no_video_cleanup",
+    "扫描后清理无视频目录",
+    "select",
+    {"off": "关闭", "empty": "只删除空目录", "trash": "将无视频目录移入回收站"},
+    "递归判断，不按过滤后的任务数判断。回收站位于各监控根目录下的 .mdcx-no-video，保留相对路径。",
+)
+field(
+    "common",
+    "no_video_age",
+    "清理前静置时间（分钟）",
+    "number",
+    [0, 525600],
+    "默认 60 分钟。设为 0 会在扫描时立即处理。",
+)
 field(
     "common",
     "min_mb",
@@ -84,7 +143,7 @@ field(
     "select",
     {"error": "保留并记录冲突", "number": "自动追加序号"},
 )
-field("common", "send_failed", "失败时在 B 目录建立硬链接")
+
 field("watch-dir", "recurse", "递归检查子目录")
 field("watch-dir", "interval", "轮询间隔（秒）", "number", [2, 3600])
 field(
@@ -110,8 +169,8 @@ field(
 field(
     "download",
     "keep_subs",
-    "一并硬链接同名外挂字幕",
-    help="支持 srt、ass、ssa、vtt、sub、idx 及语言后缀。",
+    "随视频整理同名外挂字幕",
+    help="支持 srt、ass、ssa、vtt、sub、idx。移动时先复制字幕，保留源字幕。",
 )
 field("download", "pic_simple_name", "图片使用简短名称")
 field("download", "trailer_simple_name", "预告片使用简短名称")
@@ -306,7 +365,7 @@ field(
     "providers", "category_first", "优先使用影片分类的顺序", help="开启后先按影片分类排序，仍只使用该字段已选择的站点。"
 )
 field("providers", "disabled_sites", "禁用的数据源", "multi", pv.NAMES)
-field("providers", "scrape_like", "刮削模式", "select", {"info": "多网站 · 按字段优先级", "single": "仅指定网站"})
+field("providers", "scrape_like", "网站查询方式", "select", {"info": "多网站 · 按字段优先级", "single": "仅指定网站"})
 field("providers", "website_single", "单站模式使用", "select", pv.NAMES)
 for k, v in pv.CATEGORIES.items():
     field("providers", "website_" + k, v, "multi", pv.NAMES)
@@ -665,6 +724,10 @@ def validate(values, old, profile):
                 rule[key] = value
         out["rules"] = rules
     view = public(profile, out)
+    if view["organize_mode"] == "inplace" and view["wash_mode"] != "off":
+        raise ValueError("原地整理不迁移视频，请关闭洗版")
+    if view["scrape_mode"] == "video" and view["wash_mode"] != "off":
+        raise ValueError("视频模式不生成 NFO，请关闭洗版")
     if not view["subtitle_sources"]:
         raise ValueError("请至少选择一个字幕源")
     if bool(view["opensubtitles_user"]) != bool(view["opensubtitles_password"]):
