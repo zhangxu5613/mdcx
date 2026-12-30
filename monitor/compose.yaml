@@ -35,6 +35,7 @@ services:
     ports:
       - "9090:9090"
     volumes:
+      - ./:/app/monitor:ro
       - /var/run-mdcx:/socket
     security_opt:
       - no-new-privileges:true
