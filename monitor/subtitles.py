@@ -12,12 +12,16 @@ from urllib.parse import unquote, urljoin, urlsplit
 import httpx
 from lxml import html
 
+if __package__:
+    from . import subtitle_sources as sources
+else:
+    import subtitle_sources as sources
+
 BASE = "https://www.subtitlecat.com/"
 LANG = {"zh-CN": "简体中文", "zh-TW": "繁体中文", "en": "英语", "ja": "日语", "ko": "韩语"}
 CODE = re.compile(
     r"(?<![A-Z0-9])(?:(FC2)[-_. ]?(?:PPV[-_. ]?)?(\d{5,9})|([A-Z]{2,10})[-_. ]?(\d{2,7}))(?![A-Z0-9])", re.I | re.ASCII
 )
-TIMING = re.compile(r"(?m)^\s*\d{1,3}:\d{2}:\d{2}[,.]\d{3}\s*-->\s*\d{1,3}:\d{2}:\d{2}[,.]\d{3}\s*$")
 
 
 def codes(text):
@@ -45,17 +49,6 @@ def number(video, source):
     return ids.pop() if len(ids) == 1 else ""
 
 
-def read(client, url):
-    with client.stream("GET", url) as res:
-        res.raise_for_status()
-        buf = bytearray()
-        for chunk in res.iter_bytes(65536):
-            buf.extend(chunk)
-            if len(buf) > 4 * 1024 * 1024:
-                raise ValueError("响应过大")
-        return bytes(buf)
-
-
 def safe(url, ext):
     dest = urljoin(BASE, url)
     parts = urlsplit(dest)
@@ -75,7 +68,7 @@ def safe(url, ext):
 def search(client, key, langs):
     links = {}
     for query in dict.fromkeys((key, key.replace("-", ""))):
-        page = html.fromstring(read(client, BASE + "index.php?search=" + query))
+        page = html.fromstring(sources.read(client, BASE + "index.php?search=" + query))
         for el in page.xpath("//a[@href]"):
             dest = safe(el.get("href"), ".html")
             if dest and key in codes(el.text_content()) and key in codes(unquote(urlsplit(dest).path.split("/")[-1])):
@@ -85,7 +78,7 @@ def search(client, key, langs):
     candidates = {k: [] for k in langs}
     for url in list(links)[:5]:
         try:
-            doc = html.fromstring(read(client, url))
+            doc = html.fromstring(sources.read(client, url))
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 404:
                 continue
@@ -100,14 +93,14 @@ def search(client, key, langs):
     for lang, urls in candidates.items():
         for url in dict.fromkeys(urls):
             try:
-                text = read(client, url).decode("utf-8-sig").replace("\r\n", "\n")
+                text = sources.read(client, url).decode("utf-8-sig").replace("\r\n", "\n")
             except UnicodeDecodeError:
                 continue
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code == 404:
                     continue
                 raise
-            if "\x00" not in text and not re.search(r"<(?:html|script|!doctype)\b", text, re.I) and TIMING.search(text):
+            if sources.valid_srt(text):
                 return lang, text
     return None
 
@@ -299,9 +292,9 @@ def download(service, job, cfg, opts, manual=False):
     with httpx.Client(
         proxy=opts.get("proxy") if opts.get("use_proxy") else None, trust_env=False, timeout=12, follow_redirects=False
     ) as client:
-        hit = search(client, key, opts["subtitle_languages"])
+        hit, source, trail = sources.lookup(client, key, opts, codes, search)
     if not hit:
-        return "未找到匹配字幕 · " + key
+        return "未找到匹配字幕 · " + key + " · " + trail
     lang, text = hit
     dest = video.with_name(video.stem + "." + lang + ".srt")
     with service.lock, service.database() as db:
@@ -322,12 +315,12 @@ def download(service, job, cfg, opts, manual=False):
                     return "目标字幕已存在，未覆盖"
                 if dest.stat().st_size == tmp.tell() and dest.read_bytes() == text.encode():
                     return "已有相同字幕"
-                dest = video.with_name(video.stem + ".subtitlecat." + lang + ".srt")
+                dest = video.with_name(video.stem + "." + source + "." + lang + ".srt")
                 try:
                     os.link(tmp.name, dest, follow_symlinks=False)
                 except FileExistsError:
                     return "目标字幕已存在，未覆盖"
-    return "已下载 " + LANG[lang] + " · " + dest.name
+    return "已下载 " + LANG[lang] + " · " + dest.name + " · " + trail
 
 
 def process(service):
@@ -377,5 +370,5 @@ def process(service):
             service.log(db, f"手动字幕 #{job['batch']} · {job['source']} · {msg}")
             return status == "skipped" and msg.startswith("已有")
         db.execute("UPDATE subtitles SET status='done',note=?,updated=? WHERE job=?", (msg, time.time(), job["id"]))
-        service.log(db, f"字幕 #{job['id']} · Subtitle Cat · " + msg)
+        service.log(db, f"字幕 #{job['id']} · " + msg)
     return False

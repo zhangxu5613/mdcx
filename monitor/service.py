@@ -529,7 +529,9 @@ def process_one(runner=scrape):
     global manual_burst
     with lock, database() as db:
         cfg = config(db)
-        cfg["options"] = overrides(db)
+        cfg["options"] = {
+            k: v for k, v in overrides(db).items() if not k.startswith(("assrt_", "opensubtitles_"))
+        }
         raw = json.loads(profile().read_text())
         cfg["options"].setdefault("tpdb_hash", "theporndb_no_hash" not in raw.get("switch_on", []))
         for field in ("download_files", "pic_simple_name"):

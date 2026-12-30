@@ -2703,7 +2703,7 @@
         ],
         subtitles: [
           "字幕下载",
-          "从 Subtitle Cat 按番号匹配 SRT，保存到 A 目录的视频旁。优先读取 NFO，缺少番号时从原文件名提取。部分字幕可能为机翻，时间轴可能与片源不同。",
+          "自动下载、历史补下和手动字幕共用此顺序。先按字幕源排序，再按语言匹配。命中即停止。部分字幕可能为机翻，时间轴可能与片源不同。",
         ],
         download: [
           "下载选项",
@@ -3279,6 +3279,7 @@
           }
           pane[tab] += line(id, label, hint, ctrl, cls);
         }
+        pane.subtitles += '<p class="hint">字幕服务由所选站点提供。<a href="https://secure.assrt.net/api/doc" target="_blank" rel="noopener noreferrer">ASSRT 字幕服务与 Token 说明 ↗</a> · <a href="https://www.opensubtitles.com/consumers" target="_blank" rel="noopener noreferrer">OpenSubtitles API Key ↗</a></p>';
         pane.naming +=
           '<p class="hint">可用变量　' +
           o.vars.map((v) => "{" + v + "}").join("　") +
@@ -3647,7 +3648,7 @@
           : '<a href="#settings/subtitles" class="btn">字幕设置</a>';
         const intro = r.batch
           ? ""
-          : '<p class="hint">按 NFO 或文件名中的番号搜索 Subtitle Cat，字幕保存在视频旁。无需刮削记录，不覆盖已有文件。单文件直接查找，文件夹可过滤已有字幕。</p><div class="actions">' +
+          : '<p class="hint">按 NFO 或文件名中的番号依次搜索已启用的字幕源，字幕保存在视频旁。无需刮削记录，不覆盖已有文件。单文件直接查找，文件夹可过滤已有字幕。</p><div class="actions">' +
             btn("subFolder", icon("files") + "选择文件夹", "primary") +
             btn("subFile", "选择单个视频") +
             "</div>";

@@ -6,12 +6,19 @@ from string import Formatter
 from urllib.parse import urlsplit
 
 if __package__:
+    from .subtitle_sources import DEFAULT_SOURCES, SOURCES
     from .subtitles import LANG
 else:
+    from subtitle_sources import DEFAULT_SOURCES, SOURCES
     from subtitles import LANG
 
 CUSTOM = dict(
     subtitle_auto=False,
+    subtitle_sources=DEFAULT_SOURCES,
+    assrt_token="",
+    opensubtitles_key="",
+    opensubtitles_user="",
+    opensubtitles_password="",
     subtitle_languages=["zh-CN", "zh-TW"],
     subtitle_skip=True,
     min_mb=0,
@@ -467,7 +474,15 @@ field(
     "subtitles",
     "subtitle_auto",
     "刮削成功后自动下载字幕",
-    help="仅向 Subtitle Cat 查询番号，不上传原视频。手动补下无需打开此开关。",
+    help="按优先级向已启用的字幕源查询番号，不上传原视频。手动补下无需打开此开关。",
+)
+field(
+    "subtitles",
+    "subtitle_sources",
+    "字幕源优先级",
+    "order",
+    SOURCES,
+    "勾选启用，箭头调整顺序。按站点依次查询，找不到所选语言或请求失败时自动切换。",
 )
 field(
     "subtitles",
@@ -475,9 +490,19 @@ field(
     "字幕语言优先级",
     "order",
     LANG,
-    "勾选允许的语言，用箭头排序。仅下载优先级最高的可用字幕。",
+    "勾选允许的语言，用箭头排序。在每个源内按此顺序匹配，只保存首个有效结果。",
 )
 field("subtitles", "subtitle_skip", "已有外挂字幕时跳过", help="关闭后可补充其他语言。已有的同名字幕始终保留。")
+field("subtitles", "assrt_token", "ASSRT Token", "secret", help="未填写时自动跳过 ASSRT。")
+field("subtitles", "opensubtitles_key", "OpenSubtitles API Key", "secret", help="未填写时自动跳过 OpenSubtitles。")
+field(
+    "subtitles",
+    "opensubtitles_user",
+    "OpenSubtitles 用户名",
+    "secret",
+    help="可选。下载需要登录时，请同时填写用户名和密码。",
+)
+field("subtitles", "opensubtitles_password", "OpenSubtitles 密码", "secret")
 SECRETS = {f["key"] for f in FIELDS if f["kind"] == "secret"}
 VIRTUAL = {"auto_photo", "write_nfo", *ACTOR_FLAGS}
 
@@ -640,6 +665,10 @@ def validate(values, old, profile):
                 rule[key] = value
         out["rules"] = rules
     view = public(profile, out)
+    if not view["subtitle_sources"]:
+        raise ValueError("请至少选择一个字幕源")
+    if bool(view["opensubtitles_user"]) != bool(view["opensubtitles_password"]):
+        raise ValueError("请同时填写或清除 OpenSubtitles 用户名和密码")
     if not view["subtitle_languages"]:
         raise ValueError("请至少选择一种字幕语言")
     if view["enrich_actors"] and not view["write_nfo"]:

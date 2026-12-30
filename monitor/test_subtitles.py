@@ -11,12 +11,15 @@ SRT = "1\n00:00:00,100 --> 00:00:02,500\n字幕测试\n"
 
 
 class SubtitleTest(unittest.TestCase):
-    setUp = base.TestRouting.setUp
+    def setUp(self):
+        base.TestRouting.setUp(self)
+        base.TestRouting.override(self, subtitle_sources=["subtitlecat"])
+
     ready = base.TestRouting.ready
     override = base.TestRouting.override
 
     def publish(self, **opts):
-        self.override(subtitle_auto=True, **opts)
+        self.override(subtitle_auto=True, subtitle_sources=["subtitlecat"], **opts)
         self.ready()
         self.assertTrue(s.process_one(base.success))
 
@@ -110,7 +113,9 @@ class SubtitleTest(unittest.TestCase):
 
 
 class ManualSubtitleTest(unittest.TestCase):
-    setUp = base.TestRouting.setUp
+    def setUp(self):
+        base.TestRouting.setUp(self)
+        base.TestRouting.override(self, subtitle_sources=["subtitlecat"])
 
     def submit(self, path, mode="missing"):
         return s.change({"action": "manual_subtitle", "path": str(path), "mode": mode})
@@ -217,3 +222,110 @@ class ManualSubtitleTest(unittest.TestCase):
             sub.process(s)
             find.assert_not_called()
         self.assertIn("内嵌", self.results(batch)["files"][0]["note"])
+
+
+class SourceOrderTest(unittest.TestCase):
+    def run_sources(self, order, respond, **opts):
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            return sub.sources.lookup(
+                client,
+                "ABC-123",
+                {"subtitle_sources": order, "subtitle_languages": ["zh-CN", "zh-TW"], **opts},
+                sub.codes,
+                sub.search,
+            )
+
+    def test_priority_and_legacy_encoding(self):
+        def respond(req):
+            if req.url.host == "api-shoulei-ssl.xunlei.com":
+                rows = [
+                    {
+                        "name": name + ".srt",
+                        "ext": "srt",
+                        "languages": [tag],
+                        "url": "https://subtitle.v.geilijiasu.com/" + name + ".srt",
+                    }
+                    for name, tag in [("ABC-1234", "简体"), ("ABC-123", "繁体"), ("abc123", "简体")]
+                ]
+                return httpx.Response(200, json={"code": 0, "data": rows})
+            self.assertEqual(req.url.path, "/abc123.srt")
+            return httpx.Response(200, content=SRT.encode("gb18030"))
+
+        with patch.object(sub, "search") as cat:
+            hit, src, _ = self.run_sources(["xunlei", "subtitlecat"], respond)
+            cat.assert_not_called()
+        self.assertEqual((src, hit), ("xunlei", ("zh-CN", SRT)))
+
+    def test_empty_invalid_timeout_and_no_token(self):
+        for answer in [None, ("zh-CN", "<html>error</html>"), ("en", SRT), httpx.ReadTimeout("hidden")]:
+            with (
+                patch.object(sub, "search", side_effect=[answer]),
+                patch.object(sub.sources, "xunlei", return_value=("zh-TW", SRT)),
+            ):
+                hit, src, trail = self.run_sources(["assrt", "subtitlecat", "xunlei"], lambda r: self.fail())
+                self.assertEqual(src, "xunlei")
+                self.assertEqual(hit[0], "zh-TW")
+                self.assertIn("未配置", trail)
+                self.assertNotIn("hidden", trail)
+
+    def test_assrt(self):
+        def respond(req):
+            if req.url.host == "file0.assrt.net":
+                self.assertNotIn(b"secret", req.content)
+                self.assertEqual(req.url.scheme, "https")
+                return httpx.Response(200, text=SRT)
+            self.assertIn(b"token=secret", req.content)
+            obj = {"id": 123456, "filename": "ABC-123.zip"}
+            if req.url.path.endswith("/detail"):
+                obj["filelist"] = [{"f": "ABC-123.chs.srt", "url": "http://file0.assrt.net/onthefly/file.srt"}]
+            return httpx.Response(200, json={"status": 0, "sub": {"subs": [obj]}})
+
+        with patch.object(sub.sources.time, "sleep"):
+            hit, src, trail = self.run_sources(["assrt"], respond, assrt_token="secret")
+        self.assertEqual((src, hit), ("assrt", ("zh-CN", SRT)))
+        self.assertNotIn("secret", trail)
+
+    def test_opensubtitles(self):
+        def respond(req):
+            if req.url.host == "www.opensubtitles.com":
+                self.assertNotIn("api-key", req.headers)
+                self.assertNotIn("authorization", req.headers)
+                return httpx.Response(200, text=SRT)
+            self.assertEqual(req.headers["api-key"], "private")
+            if req.url.path.endswith("/login"):
+                return httpx.Response(200, json={"token": "token"})
+            if req.url.path.endswith("/download"):
+                self.assertEqual(req.headers["authorization"], "Bearer token")
+                return httpx.Response(200, json={"link": "https://www.opensubtitles.com/download/abc"})
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"attributes": {"language": "zh-cn", "files": [{"file_name": "ABC-123.srt", "file_id": 42}]}}
+                    ]
+                },
+            )
+
+        hit, src, _ = self.run_sources(
+            ["opensubtitles"],
+            respond,
+            opensubtitles_key="private",
+            opensubtitles_user="test",
+            opensubtitles_password="dummy",
+        )
+        self.assertEqual((src, hit), ("opensubtitles", ("zh-CN", SRT)))
+
+    def test_redirect_and_bad_credentials(self):
+        def respond(req):
+            self.assertEqual(req.url.host, "api.opensubtitles.com")
+            return httpx.Response(401)
+
+        with patch.object(sub, "search", return_value=("zh-CN", SRT)):
+            _, src, trail = self.run_sources(["opensubtitles", "subtitlecat"], respond, opensubtitles_key="hidden")
+        self.assertEqual(src, "subtitlecat")
+        self.assertIn("401", trail)
+        self.assertNotIn("hidden", trail)
+        with httpx.Client(
+            transport=httpx.MockTransport(lambda req: httpx.Response(302, headers={"location": "http://127.0.0.1/bad"}))
+        ) as client:
+            self.assertIsNone(sub.sources.fetch(client, "xunlei", "https://subtitle.v.geilijiasu.com/a.srt"))
