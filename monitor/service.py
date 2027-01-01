@@ -1235,12 +1235,19 @@ def state(offset=0, duplicates=False, status="", task="", q="", no_subtitle=Fals
                 [j["id"] for j in jobs],
             ):
                 elapsed[r[0]] = max(0.0, r[1] or 0.0)
+        covers = {}
         for j in jobs:
             j["elapsed"] = round(elapsed.get(j["id"], 0.0), 2)
             if j["status"] == "success" and j["result"]:
                 sub = db.execute("SELECT status,note FROM subtitles WHERE job=?", (j["id"],)).fetchone()
                 if sub:
                     j["subtitle"] = dict(sub)
+                if j["result"] not in covers:
+                    _, imgs = nfo_info(j["result"])
+                    covers[j["result"]] = next(
+                        (p for p in imgs if "poster" in p.lower()), imgs[0] if imgs else ""
+                    )
+                j["cover"] = covers[j["result"]]
         active = [
             dict(r)
             for r in db.execute(

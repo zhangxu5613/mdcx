@@ -846,6 +846,7 @@
         color: #18181b;
         min-width: 1040px;
         position: relative;
+        cursor: pointer;
       }
       .ng-row:last-child {
         border-bottom: 0;
@@ -864,10 +865,12 @@
         background: #f4f4f5;
         display: grid;
         place-items: center;
+        overflow: hidden;
         font-size: 10px;
         color: #a1a1aa;
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       }
+      .ng-thumb img, .ng-pcover img { width: 100%; height: 100%; object-fit: cover; display: block; }
       .ng-id {
         color: #71717a;
         font-size: 12px;
@@ -2121,6 +2124,8 @@
             return (
               '<div class="ng-row ' +
               esc(historySize) +
+              '" data-act="detail' +
+              j.id +
               '" style="' +
               colStyle +
               '">' +
@@ -2135,7 +2140,9 @@
               j.id +
               '</span><div style="display:flex;align-items:center;gap:10px;min-width:0">' +
               '<div class="ng-thumb">' +
-              esc(v.thumb) +
+              (j.cover
+                ? '<img src="image?path=' + encodeURIComponent(j.cover) + '" alt="" loading="lazy">'
+                : esc(v.thumb)) +
               '</div><div style="min-width:0">' +
               '<div class="ng-name">' +
               esc(v.code || v.name) +
@@ -2199,7 +2206,9 @@
                 '<div class="ng-pcard" data-act="detail' +
                 j.id +
                 '"><div class="ng-pcover">' +
-                esc(v.thumb) +
+                (j.cover
+                  ? '<img src="image?path=' + encodeURIComponent(j.cover) + '" alt="" loading="lazy">'
+                  : esc(v.thumb)) +
                 '</div><div class="ng-pname">' +
                 esc(v.code || v.name) +
                 '</div><div class="ng-pmeta"><span>#' +
@@ -4201,6 +4210,7 @@
           render();
           return;
         }
+        if (e.target.closest("summary") || (e.target.closest("details") && !e.target.closest("[data-act]"))) return;
         const a = e.target.closest("[data-act]")?.dataset.act;
         if (!a) return;
         if (a == "pickerClose") $("picker").close();

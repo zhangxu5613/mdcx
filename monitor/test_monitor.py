@@ -553,6 +553,7 @@ class TestRouting(unittest.TestCase):
         self.assertEqual(meta["actors"], ["演员A", "演员B"])
         self.assertEqual(meta["genres"], ["中字", "1080P"])
         self.assertEqual(d["job"]["images"], ["A/ABP-123-poster.jpg"])
+        self.assertEqual(s.state()["jobs"][0]["cover"], "A/ABP-123-poster.jpg")
         body, ctype = s.image("A/ABP-123-poster.jpg")
         self.assertEqual(body, b"jpg")
         self.assertEqual(ctype, "image/jpeg")
