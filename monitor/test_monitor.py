@@ -594,6 +594,18 @@ class TestRouting(unittest.TestCase):
         self.assertEqual(s.state()["jobs"][0]["status"], "queued")
         self.assertEqual(s.state()["jobs"][0]["task"], tid)
 
+    def test_task_list_excludes_auto_tasks(self):
+        self.ready()
+        auto_id = s.state()["jobs"][0]["task"]
+        extra = self.src.with_name("TEST-456.mp4")
+        extra.write_bytes(b"other")
+        manual_id = s.create_task({"path": str(extra)})
+        data = s.state()
+        self.assertEqual([t["id"] for t in data["tasks"]], [manual_id])
+        self.assertEqual(data["tasks"][0]["kind"], "file")
+        self.assertTrue(any(j["task"] == auto_id for j in data["jobs"]))
+        self.assertEqual(s.state(task=str(auto_id))["filtered_total"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

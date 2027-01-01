@@ -1221,7 +1221,13 @@ def state(offset=0, duplicates=False, status="", task="", q="", no_subtitle=Fals
             if statuses or task or q or no_subtitle or no_result or manual
             else sum(counts.values())
         )
-        tasks = [dict(r, stats={}) for r in db.execute("SELECT * FROM tasks ORDER BY id DESC LIMIT 100")]
+        # 任务列表只展示手动创建的任务；自动监控任务仅通过 task ID 出现在刮削记录中
+        tasks = [
+            dict(r, stats={})
+            for r in db.execute(
+                "SELECT * FROM tasks WHERE kind IN ('folder','file') ORDER BY id DESC LIMIT 100"
+            )
+        ]
         for t in tasks:
             t["stats"] = dict(db.execute("SELECT status,count(*) FROM jobs WHERE task=? GROUP BY status", (t["id"],)))
             t["total"] = sum(t["stats"].values())
