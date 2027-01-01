@@ -635,6 +635,30 @@ class TestRouting(unittest.TestCase):
         off = {**s.opt.CUSTOM, "skip_existing_result": False}
         self.assertIsNone(s.existing_target(src, real_cfg, off, succ / "in" / "ABP-138" / "ABP-138.mp4"))
 
+    def test_skip_when_nested_succ_target_has_nfo(self):
+        succ = s.MEDIA / "succ"
+        cfg = dict(s.DEFAULT, source=str(s.MEDIA / "in"), success=str(succ), failure=str(s.MEDIA / "fail"))
+        s.change(dict(cfg, action="save"))
+        src = s.MEDIA / "in" / "大桥未久" / "MIGD-154" / "MIGD-154-破解.mp4"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"video")
+        tid = s.create_task({"path": str(src)})
+        target = succ / "MIGD" / "MIGD-154-破解" / "MIGD-154-破解.mp4"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"existing")
+        nfo = target.with_suffix(".nfo")
+        nfo.write_text("<movie><num>MIGD-154</num></movie>")
+        hit = s.existing_target(src, cfg, dict(s.opt.CUSTOM), succ / "in" / "大桥未久" / "MIGD-154" / "MIGD-154-破解.mp4")
+        self.assertEqual(hit, (target, nfo))
+        forbid = lambda *a, **k: (_ for _ in ()).throw(AssertionError("should skip scrape"))
+        self.assertTrue(s.process_one(forbid))
+        job = s.state()["jobs"][0]
+        self.assertEqual(job["status"], "duplicate")
+        self.assertEqual(job["result"], str(target))
+        self.assertIn("目标已存在且有NFO", job["note"])
+        strict = {**s.opt.CUSTOM, "skip_existing_subtitle_only": True}
+        self.assertIsNone(s.existing_target(src, cfg, strict, succ / "in" / "大桥未久" / "MIGD-154" / "MIGD-154-破解.mp4"))
+
     def test_task_detail_returns_scraped_results(self):
         import time
 

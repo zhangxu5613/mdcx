@@ -358,6 +358,7 @@ CUSTOM.update(
     trigger_enabled=False,
     skip_existing=False,
     skip_existing_result=True,
+    skip_existing_subtitle_only=False,
 )
 field(
     "providers", "status_minutes", "自动测速间隔（分钟）", "number", [0, 10080], "0 关闭。定时检测启用的影片和演员源。"
@@ -395,8 +396,14 @@ field("common", "skip_existing", "跳过已有同名 NFO 的源视频")
 field(
     "common",
     "skip_existing_result",
-    "目标结果已存在且有字幕时跳过刮削",
-    help="在成功目录中找到对应视频及同名字幕时直接跳过，不启动 MDCx 刮削。",
+    "目标结果已存在且有字幕或 NFO 时跳过刮削",
+    help="在成功目录中找到对应视频及同名字幕或 NFO 时直接跳过，不启动 MDCx 刮削。",
+)
+field(
+    "common",
+    "skip_existing_subtitle_only",
+    "必须同时有字幕才跳过",
+    help="开启后，目标只有 NFO 没有字幕时仍会继续刮削。",
 )
 field("common", "cnword_char", "中文字幕标识", "list")
 field("common", "hd_get", "分辨率识别", "select", labels("video path none", "读取视频 从路径识别 不识别"))

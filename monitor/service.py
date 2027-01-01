@@ -419,6 +419,12 @@ def scrape(p, options=None, job=None):
 
 SUBTITLE_EXTS = {".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx"}
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".avi", ".iso", ".wmv", ".flv", ".webm", ".ts", ".m2ts", ".rmvb", ".mpg", ".mpeg"}
+_target_index = {"root": "", "at": 0.0, "by_key": {}}
+
+
+def video_number(text):
+    m = re.search(r"([A-Za-z]{2,8}[-_ ]?\d{2,5})", text)
+    return m.group(1).upper().replace(" ", "-").replace("_", "-") if m else ""
 
 
 def subtitle_next_to(video):
@@ -437,29 +443,55 @@ def subtitle_next_to(video):
     return None
 
 
+def nfo_next_to(video):
+    """Return an NFO file next to the video, if any."""
+    nfo = video.with_suffix(".nfo")
+    if nfo.is_file() and not nfo.is_symlink():
+        return nfo
+    try:
+        for f in sorted(video.parent.glob("*.nfo")):
+            if f.is_file() and not f.is_symlink():
+                return f
+    except OSError:
+        pass
+    return None
+
+
+def target_index(root):
+    """Cached index of success-dir videos keyed by stem and video number (60s TTL)."""
+    now = time.time()
+    if _target_index["root"] == str(root) and now - _target_index["at"] < 60:
+        return _target_index["by_key"]
+    with lock:
+        if _target_index["root"] == str(root) and time.time() - _target_index["at"] < 60:
+            return _target_index["by_key"]
+        by_key = {}
+        for base, dirs, files in os.walk(root, followlinks=False):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and not (Path(base) / d).is_symlink()]
+            for name in files:
+                p = Path(base) / name
+                if p.suffix.lower() not in VIDEO_EXTS or p.is_symlink():
+                    continue
+                stem = p.stem.upper()
+                for key in dict.fromkeys(x for x in (stem, video_number(stem)) if x):
+                    by_key.setdefault(key, []).append(p)
+        _target_index.update(root=str(root), at=time.time(), by_key=by_key)
+        return by_key
+
+
 def existing_target(src, cfg, options, good):
-    """Find an already-scraped output in the success dir that has a subtitle."""
-    if not options.get("skip_existing_result", True):
+    """Find an already-scraped output in the success dir that has a subtitle or NFO."""
+    if not options.get("skip_existing_result", True) or options.get("wash_mode", "off") != "off":
         return None
     out = Path(cfg["success"])
     if not out.is_dir():
         return None
-    m = re.search(r"([A-Za-z]{2,8}[-_ ]?\d{2,5})", src.stem)
-    num = m.group(1).upper().replace(" ", "-").replace("_", "-") if m else ""
+    num = video_number(src.stem)
+    keys = list(dict.fromkeys(x for x in (src.stem.upper(), num) if x))
+    index = target_index(out)
     candidates = [good]
-    for key in dict.fromkeys(x for x in (src.stem, num) if x):
-        folder = out / key
-        candidates.append(folder / src.name)
-        if folder.is_dir():
-            for base, dirs, files in os.walk(folder, followlinks=False):
-                depth = len(Path(base).relative_to(folder).parts)
-                if depth >= 2:
-                    dirs[:] = []
-                dirs[:] = [d for d in dirs if not d.startswith(".") and not (Path(base) / d).is_symlink()]
-                for name in files:
-                    p = Path(base) / name
-                    if p.suffix.lower() in VIDEO_EXTS and not p.is_symlink():
-                        candidates.append(p)
+    for key in keys:
+        candidates.extend(index.get(key, []))
     try:
         with database() as db:
             for (r,) in db.execute(
@@ -467,10 +499,11 @@ def existing_target(src, cfg, options, good):
                 (str(out) + "%",),
             ):
                 p = Path(r)
-                if p.stem == src.stem or (num and (num in p.name.upper() or num in p.parent.name.upper())):
+                if p.stem.upper() == src.stem.upper() or (num and (num in p.name.upper() or num in p.parent.name.upper())):
                     candidates.append(p)
     except (sqlite3.Error, OSError):
         pass
+    strict = options.get("skip_existing_subtitle_only", False)
     seen = set()
     for p in candidates:
         try:
@@ -478,8 +511,9 @@ def existing_target(src, cfg, options, good):
                 continue
             seen.add(p)
             sub = subtitle_next_to(p)
-            if sub:
-                return p, sub
+            nfo = None if strict else nfo_next_to(p)
+            if sub or nfo:
+                return p, sub or nfo
         except OSError:
             continue
     return None
@@ -525,10 +559,11 @@ def place(row, cfg, runner=scrape):
     if engine not in ("update", "read"):
         hit = existing_target(src, cfg, options, good)
         if hit:
-            target, sub = hit
+            target, evidence = hit
+            kind = "字幕" if evidence.suffix.lower() in SUBTITLE_EXTS else "NFO"
             with database() as db:
-                log_job(db, row["id"], f"目标已存在且有字幕，跳过刮削 · {target} · {sub.name}")
-            return "duplicate", str(target), f"目标已存在且有字幕，已跳过刮削（{sub.name}）"
+                log_job(db, row["id"], f"目标已存在且有{kind}，跳过刮削 · {target} · {evidence.name}")
+            return "duplicate", str(target), f"目标已存在且有{kind}，已跳过刮削（{evidence.name}）"
 
     def same(p):
         return not p.is_symlink() and p.is_file() and p.samefile(src)
