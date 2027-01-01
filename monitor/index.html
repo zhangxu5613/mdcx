@@ -1865,6 +1865,7 @@
         historyMulti = new Set(),
         historyQuery = "",
         historyTask = "",
+        taskTab = "manual",
         historyMoreOpen = false,
         historyColsOpen = false,
         historyChips = { noSubtitle: false, noResult: false, manual: false },
@@ -2654,9 +2655,24 @@
             dt(data.last) +
             "</small>" +
             '<p><a class="btn" href="#subtitle">手动下载字幕 →</a></p>'+
-            section("任务列表", "<small>按任务 ID 展示</small>") +
-            ((data.tasks || []).length
-              ? (data.tasks || [])
+            '<div class="ng-tabs" style="margin:14px 0 6px">' +
+            '<button type="button" class="ng-btn' +
+            (taskTab == "manual" ? " on" : "") +
+            '" data-task-tab="manual">手动任务 ' +
+            (data.tasks || []).length +
+            '</button><button type="button" class="ng-btn' +
+            (taskTab == "auto" ? " on" : "") +
+            '" data-task-tab="auto">自动任务 ' +
+            (data.auto_tasks || []).length +
+            "</button></div>" +
+            section(
+              taskTab == "auto" ? "自动任务列表" : "任务列表",
+              "<small>" +
+                (taskTab == "auto" ? "按扫描批次展示，本轮新增合并为一个任务" : "按任务 ID 展示") +
+                "</small>",
+            ) +
+            ((taskTab == "auto" ? data.auto_tasks || [] : data.tasks || []).length
+              ? (taskTab == "auto" ? data.auto_tasks || [] : data.tasks || [])
                   .map((t) => {
                     const s = t.stats || {};
                     return (
@@ -2669,7 +2685,9 @@
                       "<small>共 " +
                       t.total +
                       " 个 · 成功 " +
-                      (s.success || 0) +
+                      ((s.success || 0) + (s.resolved || 0)) +
+                      " · 已跳过 " +
+                      (s.duplicate || 0) +
                       " · 失败 " +
                       ((s.failed || 0) + (s.error || 0)) +
                       " · 刮削中 " +
@@ -2686,7 +2704,9 @@
                     );
                   })
                   .join("")
-              : '<div class="empty"><b>暂无手动任务</b><p>选择文件夹或单个文件创建任务，系统会分配任务 ID。</p></div>');
+              : taskTab == "auto"
+                ? '<div class="empty"><b>暂无自动任务</b><p>目录监控每轮发现新增文件会合并建立一个自动任务，无关联记录的任务会自动清理。</p></div>'
+                : '<div class="empty"><b>暂无手动任务</b><p>选择文件夹或单个文件创建任务，系统会分配任务 ID。</p></div>');
         } else if (page == "files") {
           html =
             head("文件管理", scan) +
@@ -2733,6 +2753,12 @@
         $("view").innerHTML = html;
         if (page == "settings") wireSettings(data.options);
         if (page == "history") ngWire();
+        if (page == "task")
+          for (const b of document.querySelectorAll("#view [data-task-tab]"))
+            b.onclick = () => {
+              taskTab = b.dataset.taskTab;
+              render();
+            };
       }
       const sections = {
         dedup: [

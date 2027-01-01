@@ -604,8 +604,15 @@ class TestRouting(unittest.TestCase):
         data = s.state()
         self.assertEqual([t["id"] for t in data["tasks"]], [manual_id])
         self.assertEqual(data["tasks"][0]["kind"], "file")
+        self.assertEqual([t["id"] for t in data["auto_tasks"]], [auto_id])
+        self.assertEqual(data["auto_tasks"][0]["total"], 1)
         self.assertTrue(any(j["task"] == auto_id for j in data["jobs"]))
         self.assertEqual(s.state(task=str(auto_id))["filtered_total"], 1)
+        self.src.unlink()
+        s.scan()
+        with s.database() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE kind='auto'").fetchone()[0], 0)
+        self.assertEqual(s.state()["auto_tasks"], [])
 
     def test_skip_when_target_exists_with_subtitle(self):
         succ = s.MEDIA / "succ"

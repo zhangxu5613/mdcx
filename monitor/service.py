@@ -361,6 +361,11 @@ def scan(manual=False):
                     "UPDATE jobs SET status='queued',changed=? WHERE id=?",
                     (now, r["id"]),
                 )
+        # 自动任务发现的文件若已从监控范围移除，清掉没有关联记录的空自动任务
+        db.execute(
+            "DELETE FROM tasks WHERE kind='auto' AND id NOT IN "
+            "(SELECT DISTINCT task FROM jobs WHERE task IS NOT NULL)"
+        )
         if manual:
             scanning = False
             manual_burst = db.execute(
@@ -1373,16 +1378,23 @@ def state(offset=0, duplicates=False, status="", task="", q="", no_subtitle=Fals
             if statuses or task or q or no_subtitle or no_result or manual
             else sum(counts.values())
         )
-        # 任务列表只展示手动创建的任务；自动监控任务仅通过 task ID 出现在刮削记录中
+        # 任务列表只展示手动创建的任务；自动监控任务按扫描批次单独列出
         tasks = [
             dict(r, stats={})
             for r in db.execute(
                 "SELECT * FROM tasks WHERE kind IN ('folder','file') ORDER BY id DESC LIMIT 100"
             )
         ]
-        for t in tasks:
+        auto_tasks = [
+            dict(r, stats={})
+            for r in db.execute(
+                "SELECT * FROM tasks WHERE kind='auto' ORDER BY id DESC LIMIT 100"
+            )
+        ]
+        for t in tasks + auto_tasks:
             t["stats"] = dict(db.execute("SELECT status,count(*) FROM jobs WHERE task=? GROUP BY status", (t["id"],)))
             t["total"] = sum(t["stats"].values())
+        auto_tasks = [t for t in auto_tasks if t["total"] > 0][:50]
         events = [dict(r) for r in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 120")]
         week = db.execute(
             "SELECT count(*) FROM jobs WHERE status='success' AND changed>?",
@@ -1398,6 +1410,7 @@ def state(offset=0, duplicates=False, status="", task="", q="", no_subtitle=Fals
             active=active,
             counts=counts,
             tasks=tasks,
+            auto_tasks=auto_tasks,
             filtered_total=filtered_total,
             events=events,
             week=week,
