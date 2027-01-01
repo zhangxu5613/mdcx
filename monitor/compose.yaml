@@ -3,6 +3,7 @@ services:
     build: .
     image: zhangxu5613/mdcx:monitor-video
     container_name: mdcx-monitor
+    init: true
     restart: unless-stopped
     environment:
       MONITOR_HOST: 0.0.0.0
