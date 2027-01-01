@@ -451,12 +451,15 @@ def existing_target(src, cfg, options, good):
         folder = out / key
         candidates.append(folder / src.name)
         if folder.is_dir():
-            try:
-                for p in sorted(folder.iterdir()):
-                    if p.is_file() and not p.is_symlink() and p.suffix.lower() in VIDEO_EXTS:
+            for base, dirs, files in os.walk(folder, followlinks=False):
+                depth = len(Path(base).relative_to(folder).parts)
+                if depth >= 2:
+                    dirs[:] = []
+                dirs[:] = [d for d in dirs if not d.startswith(".") and not (Path(base) / d).is_symlink()]
+                for name in files:
+                    p = Path(base) / name
+                    if p.suffix.lower() in VIDEO_EXTS and not p.is_symlink():
                         candidates.append(p)
-            except OSError:
-                pass
     try:
         with database() as db:
             for (r,) in db.execute(
