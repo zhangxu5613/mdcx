@@ -19,6 +19,10 @@
         --mint: #d1fae5;
         --red: #c52232;
         --rose: #ffe4e6;
+        --blue: #1d4ed8;
+        --sky: #dbeafe;
+        --amber: #92400e;
+        --sand: #fef3c7;
         background: var(--bg);
         color: var(--fg);
         font:
@@ -41,6 +45,10 @@
         --mint: #153e34;
         --red: #fda4af;
         --rose: #49212c;
+        --blue: #93c5fd;
+        --sky: #1e3a5f;
+        --amber: #fcd34d;
+        --sand: #4a3410;
       }
       button,
       input,
@@ -278,6 +286,14 @@
       .error {
         background: var(--rose);
         color: var(--red);
+      }
+      .tag.run {
+        background: var(--sky);
+        color: var(--blue);
+      }
+      .tag.skip {
+        background: var(--sand);
+        color: var(--amber);
       }
       .text {
         border: 0;
@@ -2530,13 +2546,23 @@
               "刮削线程",
               busy + "/" + (f.workers || 5),
               busy ? "运行中" : "空闲",
-              '<div class="tags"><span class="tag">队列 ' +
-                ((c.queued || 0) + (c.waiting || 0)) +
-                '</span><span class="tag success">成功 ' +
-                (c.success || 0) +
-                '</span><span class="tag failed">失败 ' +
-                (c.failed || 0) +
-                "</span></div>",
+              '<div class="tags">' +
+                [
+                  ["running", "处理中", "run"],
+                  ["queued", "排队中", ""],
+                  ["waiting", "等待稳定", ""],
+                  ["success", "成功", "success"],
+                  ["resolved", "已解决", "success"],
+                  ["duplicate", "已跳过", "skip"],
+                  ["failed", "失败", "failed"],
+                  ["error", "异常", "error"],
+                ]
+                  .map(
+                    ([k, label, cls]) =>
+                      '<span class="tag ' + cls + '">' + label + " " + (c[k] || 0) + "</span>",
+                  )
+                  .join("") +
+                "</div>",
             ) +
             tile(
               "目录监控",
