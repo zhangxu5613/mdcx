@@ -1052,6 +1052,9 @@ def nfo_info(result):
             cands = sorted(nfo.parent.glob("*.nfo"))
             nfo = cands[0] if cands else None
         if not nfo or not nfo.is_file() or nfo.is_symlink():
+            parent_nfo = sorted(q for q in p.parent.parent.glob("*.nfo") if not q.is_symlink())
+            nfo = parent_nfo[0] if parent_nfo else None
+        if not nfo or not nfo.is_file() or nfo.is_symlink():
             return {}, []
         root = ET.parse(nfo).getroot()
     except Exception:
@@ -1092,10 +1095,15 @@ def nfo_info(result):
     meta["set"] = text("set/name") or text("set")
     images = []
     try:
-        for f in sorted(p.parent.iterdir()):
-            if f.is_file() and not f.is_symlink() and f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
-                images.append(str(f.relative_to(MEDIA)))
-    except OSError:
+        for folder in (p.parent, p.parent.parent):
+            for f in sorted(folder.iterdir()):
+                if f.is_file() and not f.is_symlink() and f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
+                    rel = str(f.relative_to(MEDIA))
+                    if rel not in images:
+                        images.append(rel)
+            if len(images) >= 12:
+                break
+    except (OSError, ValueError):
         pass
     return meta, images[:12]
 
@@ -1137,6 +1145,32 @@ def detail(job_id):
         item["meta"] = meta
         item["images"] = images
         return dict(job=item, logs=logs)
+
+
+def task_detail(task_id, offset=0):
+    """Aggregate the scraped results of one task, with NFO metadata and images."""
+    task_id = int(task_id)
+    with database() as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if not row:
+            return None
+        task = dict(row)
+        task["stats"] = dict(
+            db.execute("SELECT status,count(*) FROM jobs WHERE task=? GROUP BY status", (task_id,))
+        )
+        task["total"] = sum(task["stats"].values())
+        jobs = [
+            dict(r)
+            for r in db.execute(
+                "SELECT * FROM job_history WHERE task=? ORDER BY id DESC LIMIT 50 OFFSET ?",
+                (task_id, max(0, min(int(offset), 9999999))),
+            )
+        ]
+        for item in jobs:
+            meta, images = nfo_info(item.get("result"))
+            item["meta"] = meta
+            item["images"] = images
+        return dict(task=task, jobs=jobs)
 
 
 def history_where(db, status="", task="", q="", no_subtitle=False, no_result=False, manual=False):
@@ -1418,6 +1452,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except ValueError:
                 item = None
             self.reply(item or {"error": "记录不存在"}, 200 if item else 404)
+        elif parts.path == "/task_detail":
+            q = parse_qs(parts.query, keep_blank_values=True)
+            try:
+                item = task_detail(q.get("id", [""])[0], q.get("offset", ["0"])[0])
+            except (ValueError, TypeError):
+                item = None
+            self.reply(item or {"error": "任务不存在"}, 200 if item else 404)
         else:
             self.reply({}, 404)
 

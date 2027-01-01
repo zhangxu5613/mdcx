@@ -606,6 +606,33 @@ class TestRouting(unittest.TestCase):
         self.assertTrue(any(j["task"] == auto_id for j in data["jobs"]))
         self.assertEqual(s.state(task=str(auto_id))["filtered_total"], 1)
 
+    def test_task_detail_returns_scraped_results(self):
+        import time
+
+        out = s.MEDIA / "A" / "ABP-789" / "ABP-789.mp4"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"video")
+        (s.MEDIA / "A" / "ABP-789.nfo").write_text(
+            "<movie><num>ABP-789</num><title>任务刮削标题</title><year>2026</year>"
+            "<studio>SOD</studio><actor><name>演员A</name></actor></movie>",
+            encoding="utf-8",
+        )
+        (s.MEDIA / "A" / "ABP-789-poster.jpg").write_bytes(b"jpg")
+        tid = s.create_task({"path": str(self.src)})
+        with s.database() as db:
+            db.execute(
+                "UPDATE jobs SET status='success',result=?,changed=? WHERE task=?",
+                (str(out), time.time(), tid),
+            )
+        d = s.task_detail(tid)
+        self.assertEqual(d["task"]["id"], tid)
+        self.assertEqual(d["task"]["stats"]["success"], 1)
+        self.assertEqual(len(d["jobs"]), 1)
+        self.assertEqual(d["jobs"][0]["meta"]["title"], "任务刮削标题")
+        self.assertEqual(d["jobs"][0]["meta"]["actors"], ["演员A"])
+        self.assertIn("A/ABP-789-poster.jpg", d["jobs"][0]["images"])
+        self.assertIsNone(s.task_detail(999999))
+
 
 if __name__ == "__main__":
     unittest.main()

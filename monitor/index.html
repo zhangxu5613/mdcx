@@ -2643,7 +2643,9 @@
                       ((s.queued || 0) + (s.waiting || 0)) +
                       "</small></div><time>" +
                       dt(t.created) +
-                      '</time><a class="btn" href="#history/' +
+                      '</time><button type="button" class="btn" data-act="taskDetail' +
+                      t.id +
+                      '">任务详情</button><a class="btn" href="#history/' +
                       t.id +
                       '">查看记录</a></div>'
                     );
@@ -3990,6 +3992,114 @@
           toast(e.message);
         }
       }
+      async function showTaskDetail(id) {
+        try {
+          const d = await request("task_detail?id=" + id);
+          const t = d.task;
+          const jobs = d.jobs || [];
+          const kind = t.kind === "file" ? "单文件" : t.kind === "auto" ? "自动监控" : "文件夹";
+          const stats = Object.entries(t.stats || {})
+            .map(([k, v]) => (labels[k] || k) + " " + v)
+            .join(" · ");
+          const cards = jobs.length
+            ? jobs
+                .map((j) => {
+                  const m = j.meta || {};
+                  const imgs = j.images || [];
+                  const [st, cls] = statusInfo(j.status);
+                  const name = String(j.source || "").split(/[\\/]/).pop();
+                  const pairs = [
+                    ["番号", m.num],
+                    ["年份", m.year],
+                    ["发行日期", m.premiered || m.releasedate],
+                    ["片商", m.studio || m.maker],
+                    ["导演", m.director],
+                    ["评分", m.rating],
+                    ["演员", m.actors?.join("、")],
+                  ].filter(([, v]) => v);
+                  const gallery = imgs.length
+                    ? '<div class="mdc-gallery">' +
+                      imgs
+                        .slice(0, 6)
+                        .map(
+                          (p) =>
+                            '<a href="image?path=' +
+                            encodeURIComponent(p) +
+                            '" target="_blank" rel="noopener"><img src="image?path=' +
+                            encodeURIComponent(p) +
+                            '" alt="' +
+                            esc(p.split("/").pop()) +
+                            '" loading="lazy"></a>',
+                        )
+                        .join("") +
+                      "</div>"
+                    : "";
+                  return (
+                    '<div class="mdc-block"><div class="mdc-stage-head"><span class="mdc-badge ' +
+                    cls +
+                    '">' +
+                    esc(st) +
+                    '</span><span class="mdc-title" style="font-size:15px">' +
+                    esc(m.title || name) +
+                    '</span><button type="button" class="mdc-close" data-act="detail' +
+                    j.id +
+                    '" style="margin-left:auto">记录详情</button></div>' +
+                    '<div class="mdc-file">' +
+                    esc(j.source) +
+                    "</div>" +
+                    (j.result ? '<div class="mdc-sub">输出：' + esc(j.result) + "</div>" : "") +
+                    (j.note ? '<div class="mdc-sub">' + esc(j.note) + "</div>" : "") +
+                    (pairs.length
+                      ? '<div class="mdc-kv" style="margin-top:8px">' +
+                        pairs
+                          .map(
+                            ([k, v]) =>
+                              '<div><span class="k">' + k + '</span><span class="v">' + esc(v) + "</span></div>",
+                          )
+                          .join("") +
+                        "</div>"
+                      : "") +
+                    (m.plot || m.outline
+                      ? '<div class="mdc-plot">' + esc(m.plot || m.outline) + "</div>"
+                      : "") +
+                    (m.genres?.length
+                      ? '<div class="mdc-tags">' +
+                        m.genres.map((g) => "<span>" + esc(g) + "</span>").join("") +
+                        "</div>"
+                      : "") +
+                    gallery +
+                    "</div>"
+                  );
+                })
+                .join("")
+            : '<div class="mdc-block"><div class="mdc-sub">该任务暂无刮削记录</div></div>';
+          $("detailBody").innerHTML =
+            '<div class="mdc-head"><div class="mdc-badges">' +
+            '<span class="mdc-badge">任务 #' +
+            t.id +
+            '</span><span class="mdc-badge">' +
+            kind +
+            '</span><span class="mdc-badge">' +
+            esc(stats || "共 " + t.total + " 个") +
+            '</span><span class="mdc-badge">任务详情</span></div>' +
+            '<button type="button" class="mdc-close" data-act="detailClose">关闭</button></div>' +
+            '<div class="mdc-hero"><div style="min-width:0"><h2 class="mdc-title">' +
+            esc(t.path) +
+            '</h2><div class="mdc-sub">' +
+            dt(t.created) +
+            " · 共 " +
+            t.total +
+            ' 个 · <a href="#history/' +
+            t.id +
+            '" data-act="detailClose">查看记录列表</a></div></div></div>' +
+            '<div class="mdc-grid"><div class="mdc-col">' +
+            cards +
+            "</div></div>";
+          $("detail").showModal();
+        } catch (e) {
+          toast(e.message);
+        }
+      }
       $("pickerConfirm").onclick = createTask;
       async function selectAllFiltered() {
         try {
@@ -4148,6 +4258,8 @@
           historyTask = "";
           offset = 0;
           refresh();
+        } else if (a.startsWith("taskDetail") && /^\d+$/.test(a.slice(10))) {
+          showTaskDetail(Number(a.slice(10)));
         } else if (a.startsWith("task") && /^\d+$/.test(a.slice(4))) {
           historyTask = a.slice(4);
           offset = 0;
@@ -4156,7 +4268,10 @@
           const id = Number(a.slice(9));
           if (confirm("确定删除刮削记录 #" + id + "？此操作不可恢复。"))
             act({ action: "delete", ids: [id] }, "已删除记录 #" + id);
-        } else if (a.startsWith("detail")) showDetail(Number(a.slice(6)));
+        } else if (a.startsWith("detail")) {
+          if ($("detail").open) $("detail").close();
+          showDetail(Number(a.slice(6)));
+        }
         else if (a == "pause") {
           paused = !paused;
           render();
