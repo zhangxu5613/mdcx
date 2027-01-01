@@ -417,6 +417,71 @@ def scrape(p, options=None, job=None):
     return False, f"刮削进程异常退出 ({process.returncode})，请检查配置后重试"
 
 
+SUBTITLE_EXTS = {".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx"}
+VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".avi", ".iso", ".wmv", ".flv", ".webm", ".ts", ".m2ts", ".rmvb", ".mpg", ".mpeg"}
+
+
+def subtitle_next_to(video):
+    """Return a real subtitle file matching the video stem, if any."""
+    try:
+        for f in sorted(video.parent.iterdir()):
+            if (
+                f.is_file()
+                and not f.is_symlink()
+                and f.suffix.lower() in SUBTITLE_EXTS
+                and (f.stem == video.stem or f.name.startswith(video.stem + "."))
+            ):
+                return f
+    except OSError:
+        pass
+    return None
+
+
+def existing_target(src, cfg, options, good):
+    """Find an already-scraped output in the success dir that has a subtitle."""
+    if not options.get("skip_existing_result", True):
+        return None
+    out = Path(cfg["success"])
+    if not out.is_dir():
+        return None
+    m = re.search(r"([A-Za-z]{2,8}[-_ ]?\d{2,5})", src.stem)
+    num = m.group(1).upper().replace(" ", "-").replace("_", "-") if m else ""
+    candidates = [good]
+    for key in dict.fromkeys(x for x in (src.stem, num) if x):
+        folder = out / key
+        candidates.append(folder / src.name)
+        if folder.is_dir():
+            try:
+                for p in sorted(folder.iterdir()):
+                    if p.is_file() and not p.is_symlink() and p.suffix.lower() in VIDEO_EXTS:
+                        candidates.append(p)
+            except OSError:
+                pass
+    try:
+        with database() as db:
+            for (r,) in db.execute(
+                "SELECT result FROM jobs WHERE status='success' AND result!='' AND result LIKE ? ORDER BY id DESC LIMIT 100",
+                (str(out) + "%",),
+            ):
+                p = Path(r)
+                if p.stem == src.stem or (num and (num in p.name.upper() or num in p.parent.name.upper())):
+                    candidates.append(p)
+    except (sqlite3.Error, OSError):
+        pass
+    seen = set()
+    for p in candidates:
+        try:
+            if p in seen or not p.is_file() or p.is_symlink() or not p.is_relative_to(out):
+                continue
+            seen.add(p)
+            sub = subtitle_next_to(p)
+            if sub:
+                return p, sub
+        except OSError:
+            continue
+    return None
+
+
 def place(row, cfg, runner=scrape):
     src = Path(row["source"])
     root, a, b = paths(cfg)
@@ -453,6 +518,14 @@ def place(row, cfg, runner=scrape):
         options.update(strict_images=False, strict_metadata=False, local_cover=False, write_nfo=True)
     good, bad = destination(a), destination(b)
     cfg["_mode"] = mode
+
+    if engine not in ("update", "read"):
+        hit = existing_target(src, cfg, options, good)
+        if hit:
+            target, sub = hit
+            with database() as db:
+                log_job(db, row["id"], f"目标已存在且有字幕，跳过刮削 · {target} · {sub.name}")
+            return "duplicate", str(target), f"目标已存在且有字幕，已跳过刮削（{sub.name}）"
 
     def same(p):
         return not p.is_symlink() and p.is_file() and p.samefile(src)

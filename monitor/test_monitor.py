@@ -607,6 +607,34 @@ class TestRouting(unittest.TestCase):
         self.assertTrue(any(j["task"] == auto_id for j in data["jobs"]))
         self.assertEqual(s.state(task=str(auto_id))["filtered_total"], 1)
 
+    def test_skip_when_target_exists_with_subtitle(self):
+        succ = s.MEDIA / "succ"
+        cfg = dict(s.DEFAULT, source=str(s.MEDIA / "in"), success=str(succ), failure=str(s.MEDIA / "fail"))
+        s.change(dict(cfg, action="save"))
+        src = s.MEDIA / "in" / "ABP-138.mp4"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"video")
+        tid = s.create_task({"path": str(src)})
+        with s.database() as db:
+            row = dict(db.execute("SELECT * FROM jobs WHERE task=?", (tid,)).fetchone())
+            real_cfg = s.config(db)
+        target = succ / "ABP-138" / "ABP-138.mp4"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"existing")
+        sub = target.parent / "ABP-138.zh-CN.srt"
+        self.assertIsNone(s.existing_target(src, real_cfg, s.opt.CUSTOM, succ / "in" / "ABP-138" / "ABP-138.mp4"))
+        sub.write_text("1\n00:00:00,000 --> 00:00:01,000\nhi\n")
+        hit = s.existing_target(src, real_cfg, s.opt.CUSTOM, succ / "in" / "ABP-138" / "ABP-138.mp4")
+        self.assertEqual(hit, (target, sub))
+        forbid = lambda *a, **k: (_ for _ in ()).throw(AssertionError("should skip scrape"))
+        self.assertTrue(s.process_one(forbid))
+        job = s.state()["jobs"][0]
+        self.assertEqual(job["status"], "duplicate")
+        self.assertEqual(job["result"], str(target))
+        self.assertIn("目标已存在且有字幕", job["note"])
+        off = {**s.opt.CUSTOM, "skip_existing_result": False}
+        self.assertIsNone(s.existing_target(src, real_cfg, off, succ / "in" / "ABP-138" / "ABP-138.mp4"))
+
     def test_task_detail_returns_scraped_results(self):
         import time
 
