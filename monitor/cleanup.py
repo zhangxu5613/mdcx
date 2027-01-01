@@ -59,6 +59,8 @@ def resolve(service, row, cfg, opts, status, result):
     good = Path(result)
     a, b = Path(cfg["success"]), Path(cfg["failure"])
     match = cfg.get("_match")
+    if status == "duplicate" and not match:
+        return
     success = match["original"] if status == "duplicate" else row["id"]
     with service.database() as db:
         record = db.execute("SELECT * FROM jobs WHERE id=?", (success,)).fetchone()
